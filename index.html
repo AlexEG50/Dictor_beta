@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>ИИ-Диктор задач</title>
-    <script data-goatcounter="https://dictor-alex.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+    <script data-goatcounter="https://dictor-alex.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
     <style>
         * { box-sizing: border-box; }
         body {
@@ -32,64 +33,40 @@
             gap: 8px;
             margin-top: 8px;
         }
-        input[type="password"], input[type="text"], select {
+        input[type="password"], input[type="text"] {
             flex: 1;
             min-width: 0;
             padding: 12px;
             border: 1px solid #94a3b8;
             border-radius: 10px;
             font-size: 16px;
-            background: white;
         }
-        .sample-section {
+        .pause-control {
             margin-top: 14px;
-            padding-top: 14px;
-            border-top: 1px dashed #cbd5e1;
+            padding-top: 12px;
+            border-top: 1px solid #e2e8f0;
         }
-        .sample-row {
+        .pause-header {
             display: flex;
+            justify-content: space-between;
             align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            background: #eff6ff;
-            padding: 10px 12px;
-            border-radius: 10px;
-            border: 1px solid #bfdbfe;
-            margin-bottom: 12px;
-        }
-        .sample-text {
-            font-size: 15px;
-            font-weight: 500;
-            color: #1e3a8a;
-        }
-        .sample-btn {
-            width: auto;
-            padding: 8px 14px;
             font-size: 14px;
-            background-color: #2563eb;
-            flex-shrink: 0;
-        }
-        .sliders-grid {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .control-item {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            font-size: 13px;
-            color: #334155;
-        }
-        .control-header {
-            display: flex;
-            justify-content: space-between;
             font-weight: 600;
+            color: #334155;
+            margin-bottom: 6px;
+        }
+        .pause-badge {
+            background: #e0f2fe;
+            color: #0369a1;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-variant-numeric: tabular-nums;
         }
         input[type="range"] {
             width: 100%;
             accent-color: #2563eb;
             cursor: pointer;
+            height: 6px;
         }
         .file-wrapper {
             position: relative;
@@ -233,18 +210,12 @@
             <a href="https://aistudio.google.com/apikey" target="_blank">Google AI Studio</a>.
         </div>
 
-        <div class="sample-section">
-
-            <div class="sliders-grid">
-
-                <div class="control-item">
-                    <div class="control-header">
-                        <span>⏸ Пауза между словами при диктовке:</span>
-                        <span id="wordPauseVal">0 мс</span>
-                    </div>
-                    <input type="range" id="wordPauseRange" min="0" max="800" step="50" value="0" oninput="updateSliders()">
-                </div>
+        <div class="pause-control">
+            <div class="pause-header">
+                <span>⏱ Пауза между словами при диктовке:</span>
+                <span class="pause-badge" id="wordPauseLabel">0 мс</span>
             </div>
+            <input type="range" id="wordPauseSlider" min="0" max="800" step="50" value="0" oninput="onWordPauseChange(this.value)">
         </div>
     </div>
 
@@ -281,76 +252,26 @@
         const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
         let speedIndex = 2; // 1.0x
         let currentRate = 1.0;
-        let currentPitch = 0.85;
         let wordPauseMs = 0;
-
-        let availableVoices = [];
-        let selectedVoice = null;
 
         let sentenceQueue = [];
         let currentIndex = 0;
         let isSpeaking = false;
         let isPaused = false;
+        let speechSessionId = 0;
         let wordTimer = null;
-
-        function loadVoices() {
-            if (!("speechSynthesis" in window)) return;
-            const allVoices = window.speechSynthesis.getVoices();
-            if (!allVoices.length) return;
-
-            const ruVoices = allVoices.filter(v => v.lang && v.lang.toLowerCase().includes("ru"));
-            availableVoices = ruVoices.length > 0 ? ruVoices : allVoices;
-
-            const select = document.getElementById("voiceSelect");
-            const prevName = select.value;
-            select.innerHTML = "";
-
-            let maleIdx = -1;
-            const maleKeywords = ["yuri", "dmitry", "pavel", "maxim", "male", "муж", "юрий", "дмитрий", "павел", "максим"];
-
-            availableVoices.forEach((v, idx) => {
-                const opt = document.createElement("option");
-                opt.value = v.name;
-                opt.textContent = `${v.name} (${v.lang})`;
-                select.appendChild(opt);
-
-                const lower = v.name.toLowerCase();
-                if (maleIdx === -1 && maleKeywords.some(k => lower.includes(k))) {
-                    maleIdx = idx;
-                }
-            });
-
-            if (prevName && availableVoices.some(v => v.name === prevName)) {
-                select.value = prevName;
-            } else if (maleIdx !== -1) {
-                select.selectedIndex = maleIdx;
-                document.getElementById("pitchRange").value = "1.0";
-                updateSliders();
-            }
-
-            selectedVoice = availableVoices[select.selectedIndex] || null;
-        }
-
-        function onVoiceChange() {
-            const select = document.getElementById("voiceSelect");
-            selectedVoice = availableVoices.find(v => v.name === select.value) || null;
-        }
-
-        function updateSliders() {
-            currentPitch = parseFloat(document.getElementById("pitchRange").value);
-            wordPauseMs = parseInt(document.getElementById("wordPauseRange").value, 10);
-            document.getElementById("pitchVal").innerText = currentPitch.toFixed(2);
-            document.getElementById("wordPauseVal").innerText = `${wordPauseMs} мс`;
-        }
 
         window.onload = () => {
             document.getElementById("apiKey").value = "";
-            updateSliders();
-            loadVoices();
-            if ("speechSynthesis" in window) {
-                window.speechSynthesis.onvoiceschanged = loadVoices;
-            }
         };
+
+        function onWordPauseChange(val) {
+            wordPauseMs = parseInt(val, 10) || 0;
+            document.getElementById("wordPauseLabel").innerText = `${wordPauseMs} мс`;
+            if (isSpeaking && !isPaused) {
+                playFrom(currentIndex);
+            }
+        }
 
         function toggleKey() {
             const input = document.getElementById("apiKey");
@@ -363,61 +284,6 @@
             if (file) {
                 document.getElementById("fileLabel").innerText = "✅ Выбрано: " + file.name;
             }
-        }
-
-        function speakTextWithWordPauses(text, onComplete) {
-            if (!("speechSynthesis" in window)) return;
-            clearTimeout(wordTimer);
-
-            if (wordPauseMs <= 0) {
-                const u = new SpeechSynthesisUtterance(text);
-                u.lang = "ru-RU";
-                if (selectedVoice) u.voice = selectedVoice;
-                u.rate = currentRate;
-                u.pitch = currentPitch;
-                u.onend = () => { if (onComplete) onComplete(); };
-                u.onerror = () => {};
-                window.speechSynthesis.speak(u);
-                return;
-            }
-
-            const words = text.split(/\s+/).filter(w => w.length > 0);
-            let wIdx = 0;
-
-            function speakNextWord() {
-                if (!isSpeaking || isPaused) return;
-                if (wIdx >= words.length) {
-                    if (onComplete) onComplete();
-                    return;
-                }
-                const u = new SpeechSynthesisUtterance(words[wIdx]);
-                u.lang = "ru-RU";
-                if (selectedVoice) u.voice = selectedVoice;
-                u.rate = currentRate;
-                u.pitch = currentPitch;
-                u.onend = () => {
-                    if (!isSpeaking || isPaused) return;
-                    wIdx++;
-                    wordTimer = setTimeout(speakNextWord, wordPauseMs);
-                };
-                u.onerror = () => {};
-                window.speechSynthesis.speak(u);
-            }
-
-            speakNextWord();
-        }
-
-        function speakSample() {
-            if (!("speechSynthesis" in window)) {
-                alert("Ваш браузер не поддерживает голосовую озвучку.");
-                return;
-            }
-            stopSpeech();
-            isSpeaking = true;
-            isPaused = false;
-            speakTextWithWordPauses("Это пробный текст для озвучивания", () => {
-                isSpeaking = false;
-            });
         }
 
         function compressImageToBase64(file) {
@@ -702,13 +568,69 @@
             }
         }
 
+        function speakTextWithWordPause(text, sessionId, onSentenceComplete) {
+            if (wordPauseMs <= 0) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = "ru-RU";
+                utterance.rate = currentRate;
+
+                utterance.onend = () => {
+                    if (sessionId === speechSessionId && isSpeaking && !isPaused) {
+                        onSentenceComplete();
+                    }
+                };
+                utterance.onerror = () => {};
+                window.speechSynthesis.speak(utterance);
+                return;
+            }
+
+            const words = text.split(/\s+/).filter(w => w.length > 0);
+            let wordIdx = 0;
+
+            function speakNextWord() {
+                if (sessionId !== speechSessionId || !isSpeaking) return;
+                if (isPaused) {
+                    wordTimer = setTimeout(speakNextWord, 150);
+                    return;
+                }
+                if (wordIdx >= words.length) {
+                    onSentenceComplete();
+                    return;
+                }
+
+                const utt = new SpeechSynthesisUtterance(words[wordIdx]);
+                utt.lang = "ru-RU";
+                utt.rate = currentRate;
+
+                utt.onend = () => {
+                    if (sessionId !== speechSessionId || !isSpeaking) return;
+                    wordIdx++;
+                    if (wordIdx >= words.length) {
+                        onSentenceComplete();
+                    } else {
+                        wordTimer = setTimeout(speakNextWord, wordPauseMs);
+                    }
+                };
+                utt.onerror = () => {};
+                window.speechSynthesis.speak(utt);
+            }
+
+            speakNextWord();
+        }
+
         function playFrom(index) {
             if (!("speechSynthesis" in window)) {
                 alert("Ваш браузер не поддерживает голосовую озвучку.");
                 return;
             }
 
-            clearTimeout(wordTimer);
+            speechSessionId++;
+            const currentSession = speechSessionId;
+            if (wordTimer) {
+                clearTimeout(wordTimer);
+                wordTimer = null;
+            }
+
             window.speechSynthesis.cancel();
             isPaused = false;
             updatePauseButton();
@@ -725,14 +647,12 @@
             highlightSentence(currentIndex);
 
             const item = sentenceQueue[currentIndex];
-            speakTextWithWordPauses(item.text, () => {
-                if (isSpeaking && !isPaused) {
-                    wordTimer = setTimeout(() => {
-                        if (isSpeaking && !isPaused) {
-                            playFrom(currentIndex + 1);
-                        }
-                    }, 350);
-                }
+            speakTextWithWordPause(item.text, currentSession, () => {
+                wordTimer = setTimeout(() => {
+                    if (currentSession === speechSessionId && isSpeaking && !isPaused) {
+                        playFrom(currentIndex + 1);
+                    }
+                }, 350);
             });
         }
 
@@ -751,19 +671,13 @@
             }
 
             if (isPaused) {
+                window.speechSynthesis.resume();
                 isPaused = false;
-                updatePauseButton();
-                if (wordPauseMs > 0) {
-                    playFrom(currentIndex);
-                } else {
-                    window.speechSynthesis.resume();
-                }
             } else {
-                isPaused = true;
-                clearTimeout(wordTimer);
-                updatePauseButton();
                 window.speechSynthesis.pause();
+                isPaused = true;
             }
+            updatePauseButton();
         }
 
         function updatePauseButton() {
@@ -782,9 +696,13 @@
         }
 
         function stopSpeech() {
+            speechSessionId++;
+            if (wordTimer) {
+                clearTimeout(wordTimer);
+                wordTimer = null;
+            }
             isSpeaking = false;
             isPaused = false;
-            clearTimeout(wordTimer);
             updatePauseButton();
             if ("speechSynthesis" in window) {
                 window.speechSynthesis.cancel();
