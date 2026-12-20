@@ -42,7 +42,7 @@
             font-size: 16px;
         }
         .slider-box {
-            margin-top: 14px;
+            margin-top: 12px;
             padding-top: 12px;
             border-top: 1px solid #e2e8f0;
         }
@@ -52,22 +52,30 @@
             align-items: center;
             font-size: 14px;
             font-weight: 600;
-            color: #1e293b;
+            color: #334155;
             margin-bottom: 6px;
         }
-        .slider-badge {
-            background: #dbeafe;
+        .slider-val {
+            background: #eff6ff;
             color: #1d4ed8;
             padding: 2px 8px;
             border-radius: 6px;
             font-weight: 700;
-            font-size: 13px;
         }
         input[type="range"] {
             width: 100%;
             accent-color: #2563eb;
             cursor: pointer;
-            height: 6px;
+        }
+        .voice-badge {
+            display: inline-block;
+            margin-top: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: #e0f2fe;
+            color: #0369a1;
         }
         .file-wrapper {
             position: relative;
@@ -214,12 +222,13 @@
         <div class="slider-box">
             <div class="slider-header">
                 <span>⏱ Пауза между словами в ответе:</span>
-                <span class="slider-badge" id="wordPauseValue">300 мс</span>
+                <span class="slider-val" id="wordPauseLabel">600 мс</span>
             </div>
-            <input type="range" id="wordPauseSlider" min="300" max="2500" step="50" value="300" oninput="updateWordPause()">
+            <input type="range" id="wordPauseSlider" min="300" max="2500" step="50" value="600" oninput="updateWordPause()">
             <div class="hint" style="margin-top: 4px;">
-                Само задание читается обычной скоростью, между вопросом и ответом пауза 3 сек, а ответ для вопросов повторяется 2 раза с выбранной паузой между словами.
+                Вопрос читается обычной скоростью. Для тестов ответ звучит сначала медленно с паузами, затем через 4 сек — нормально.
             </div>
+            <div class="voice-badge" id="voiceStatus">🎙 Голос: Руслан (Piper Neural) — загрузится при старте</div>
         </div>
     </div>
 
@@ -253,33 +262,42 @@
             "gemini-3.5-flash-lite"
         ];
 
+        const PIPER_VOICE_ID = "ru_RU-ruslan-medium";
+        let piperModule = null;
+        let piperReady = false;
+        let piperFailed = false;
+
         const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
         let speedIndex = 2; // 1.0x
         let currentRate = 1.0;
-        let wordPauseMs = 300;
+        let wordPauseMs = 600;
 
-        let sentenceQueue = [];
+        // Очередь элементов для воспроизведения:
+        // { type: 'speech', text, mode: 'normal'|'slow', afterDelayMs, spanId, cardId }
+        let playbackQueue = [];
         let currentIndex = 0;
         let isSpeaking = false;
         let isPaused = false;
-        let speakSessionId = 0;
-        let nextTimer = null;
+        let playSessionId = 0;
+
+        let activeAudio = null;
+        let activeTimeout = null;
+        let wordStopFlag = false;
 
         window.onload = () => {
             document.getElementById("apiKey").value = "";
             updateWordPause();
         };
 
-        function updateWordPause() {
-            const slider = document.getElementById("wordPauseSlider");
-            wordPauseMs = parseInt(slider.value, 10) || 300;
-            const secText = wordPauseMs >= 1000 ? ` (${(wordPauseMs / 1000).toFixed(2).replace(/\.00$/, "")} сек)` : "";
-            document.getElementById("wordPauseValue").innerText = `${wordPauseMs} мс${secText}`;
-        }
-
         function toggleKey() {
             const input = document.getElementById("apiKey");
             input.type = input.type === "password" ? "text" : "password";
+        }
+
+        function updateWordPause() {
+            const slider = document.getElementById("wordPauseSlider");
+            wordPauseMs = parseInt(slider.value, 10);
+            document.getElementById("wordPauseLabel").innerText = `${wordPauseMs} мс`;
         }
 
         function onFileSelect() {
@@ -287,6 +305,46 @@
             const file = input.files && input.files[0];
             if (file) {
                 document.getElementById("fileLabel").innerText = "✅ Выбрано: " + file.name;
+            }
+        }
+
+        async function ensurePiperLoaded() {
+            if (piperReady) return true;
+            if (piperFailed) return false;
+
+            const statusEl = document.getElementById("voiceStatus");
+            const loaderEl = document.getElementById("loader");
+
+            try {
+                statusEl.innerText = "⏳ Загружаю нейросетевой голос Руслан (~50 МБ)...";
+                if (loaderEl.style.display === "block") {
+                    loaderEl.innerText = "⏳ Скачиваю голос Руслан (1 раз, ~50 МБ)...";
+                }
+
+                piperModule = await import("https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.4/dist/piper-tts-web.js");
+                
+                await piperModule.download(PIPER_VOICE_ID, (progress) => {
+                    if (progress && progress.total) {
+                        const pct = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+                        statusEl.innerText = `⏳ Загрузка голоса Руслан: ${pct}%`;
+                        if (loaderEl.style.display === "block") {
+                            loaderEl.innerText = `⏳ Загрузка голоса Руслан: ${pct}%`;
+                        }
+                    }
+                });
+
+                piperReady = true;
+                statusEl.innerText = "🎙 Голос: Руслан (Piper Neural) — активен";
+                statusEl.style.background = "#dcfce7";
+                statusEl.style.color = "#166534";
+                return true;
+            } catch (err) {
+                console.warn("Piper TTS fallback to Web Speech API:", err);
+                piperFailed = true;
+                statusEl.innerText = "🎙 Голос: Системный диктор (резервный режим)";
+                statusEl.style.background = "#fef3c7";
+                statusEl.style.color = "#92400e";
+                return false;
             }
         }
 
@@ -412,7 +470,11 @@
             stopSpeech();
 
             try {
-                const { base64, mimeType } = await compressImageToBase64(file);
+                // Параллельно запускаем сжатие фото и предзагрузку голоса Руслан
+                const [imgData] = await Promise.all([
+                    compressImageToBase64(file),
+                    ensurePiperLoaded()
+                ]);
 
                 const promptText = `Ты — диктор. Твоя задача — рассказать про все задачи/вопросы с изображения и решить их.
 Верни ответ строго в заданной JSON-схеме без приветствий и лишних комментариев.
@@ -438,7 +500,7 @@
                     contents: [{
                         parts: [
                             { text: promptText },
-                            { inline_data: { mime_type: mimeType, data: base64 } }
+                            { inline_data: { mime_type: imgData.mimeType, data: imgData.base64 } }
                         ]
                     }],
                     generationConfig: {
@@ -453,10 +515,14 @@
                                         type: "OBJECT",
                                         properties: {
                                             item_title: { type: "STRING", description: "Например: Задание 1" },
-                                            is_task: { type: "BOOLEAN", description: "true если это расчетная задача с Дано/Найти/Решение, false если это вопрос, тест или определение" },
+                                            item_type: {
+                                                type: "STRING",
+                                                enum: ["question", "task"],
+                                                description: "'question' если это теоретический вопрос, тест или определение; 'task' если это расчетная задача с Дано, Найти и Решением."
+                                            },
                                             sections: {
                                                 type: "ARRAY",
-                                                description: "Сначала блок 'Задание', затем для вопроса блок 'Ответ', а для задачи блоки 'Дано', 'Найти', 'Решение', 'Ответ'.",
+                                                description: "Сначала блок 'Задание', затем для 'question' блок 'Ответ', а для 'task' блоки 'Дано', 'Найти', 'Решение', 'Ответ'.",
                                                 items: {
                                                     type: "OBJECT",
                                                     properties: {
@@ -467,7 +533,7 @@
                                                 }
                                             }
                                         },
-                                        required: ["item_title", "is_task", "sections"]
+                                        required: ["item_title", "item_type", "sections"]
                                     }
                                 }
                             },
@@ -498,36 +564,24 @@
             }
         }
 
-        function isQuestionHeading(heading) {
-            const h = (heading || "").trim().toLowerCase();
-            return h.includes("задан") || h.includes("вопрос") || h.includes("услови");
-        }
-
-        function detectIsTask(item) {
-            if (typeof item.is_task === "boolean") return item.is_task;
-            const headings = (item.sections || []).map(s => (s.heading || "").toLowerCase());
-            return headings.some(h => h.includes("дано") || h.includes("найти") || h.includes("решен"));
-        }
-
         function buildUIAndQueue(items) {
             const resultsDiv = document.getElementById("results");
             resultsDiv.innerHTML = "";
-            sentenceQueue = [];
+            playbackQueue = [];
 
             items.forEach((item, itemIdx) => {
+                const isQuestion = item.item_type === "question";
                 const groupDiv = document.createElement("div");
                 groupDiv.className = "task-group";
 
-                const isTask = detectIsTask(item);
-                const typeLabel = isTask ? "Задача" : "Вопрос / Тест (ответ повторится 2 раза)";
-
                 const titleDiv = document.createElement("div");
                 titleDiv.className = "task-title";
-                titleDiv.innerText = `${item.item_title || `Задание ${itemIdx + 1}`} • ${typeLabel}`;
+                titleDiv.innerText = item.item_title || `Задание ${itemIdx + 1}`;
                 groupDiv.appendChild(titleDiv);
 
                 const sections = item.sections || [];
-                const sectionDataList = [];
+                const questionSections = [];
+                const answerSections = [];
 
                 sections.forEach((sec, secIdx) => {
                     const cardId = `card-${itemIdx}-${secIdx}`;
@@ -543,81 +597,88 @@
                     pDiv.className = "sentences-container";
 
                     const sentences = splitIntoSentences(sec.content);
-                    const sentenceRecords = [];
+                    const sentenceEntries = [];
 
                     sentences.forEach((sentText, sIdx) => {
-                        const spanId = `span-${itemIdx}-${secIdx}-${sIdx}`;
+                        const spanId = `sent-${itemIdx}-${secIdx}-${sIdx}`;
                         const speechText = sIdx === 0 ? `${sec.heading}. ${sentText}` : sentText;
 
                         const span = document.createElement("span");
                         span.className = "sentence";
                         span.id = spanId;
                         span.innerText = sentText + " ";
+
+                        const targetQueueIdx = playbackQueue.length;
+                        span.onclick = () => {
+                            const foundIdx = playbackQueue.findIndex(q => q.spanId === spanId);
+                            if (foundIdx !== -1) playFrom(foundIdx);
+                        };
                         pDiv.appendChild(span);
 
-                        sentenceRecords.push({
+                        sentenceEntries.push({
                             text: speechText,
                             spanId: spanId,
-                            cardId: cardId,
-                            spanEl: span
+                            cardId: cardId
                         });
                     });
 
                     cardDiv.appendChild(pDiv);
                     groupDiv.appendChild(cardDiv);
 
-                    sectionDataList.push({
-                        heading: sec.heading,
-                        isQuestion: isQuestionHeading(sec.heading),
-                        records: sentenceRecords
-                    });
+                    const headingLower = (sec.heading || "").toLowerCase();
+                    if (headingLower.includes("задан") || headingLower.includes("вопрос")) {
+                        questionSections.push(...sentenceEntries);
+                    } else {
+                        answerSections.push(...sentenceEntries);
+                    }
                 });
 
                 resultsDiv.appendChild(groupDiv);
 
-                // Формируем очередь озвучивания для данного задания/вопроса
-                sectionDataList.forEach((secData, secIdx) => {
-                    const nextSec = sectionDataList[secIdx + 1];
-                    // Если это вопрос/задание, а следующий блок — ответ/решение -> пауза 3000 мс после последнего предложения вопроса
-                    const isTransitionToAnswer = secData.isQuestion && nextSec && !nextSec.isQuestion;
-
-                    const addRecordsToQueue = (useWordPause, pauseAfterLastMs) => {
-                        secData.records.forEach((rec, rIdx) => {
-                            const qIndex = sentenceQueue.length;
-                            const isLastInSection = rIdx === secData.records.length - 1;
-
-                            // Привязываем клик по тексту к первому вхождению этого предложения
-                            if (!rec.spanEl.onclick) {
-                                rec.spanEl.onclick = () => playFrom(qIndex);
-                            }
-
-                            sentenceQueue.push({
-                                text: rec.text,
-                                spanId: rec.spanId,
-                                cardId: rec.cardId,
-                                isQuestion: secData.isQuestion,
-                                useWordPause: useWordPause,
-                                pauseAfterMs: isLastInSection ? pauseAfterLastMs : 350
-                            });
-                        });
-                    };
-
-                    if (secData.isQuestion) {
-                        // Вопрос читается обычной скоростью без пословных пауз; после него 3 сек пауза перед ответом
-                        addRecordsToQueue(false, isTransitionToAnswer ? 3000 : 350);
-                    } else {
-                        // Блок ответа/решения читается с выбранной паузой между словами
-                        const isLastSectionInItem = secIdx === sectionDataList.length - 1;
-                        const hasNextItem = itemIdx < items.length - 1;
-                        // Если это не задача (вопрос/тест) — ответ повторяется 2 раза с паузой 3 сек между повторами и перед следующим вопросом
-                        if (!isTask) {
-                            addRecordsToQueue(true, 3000);
-                            addRecordsToQueue(true, (isLastSectionInItem && hasNextItem) ? 3000 : 350);
-                        } else {
-                            addRecordsToQueue(true, (isLastSectionInItem && hasNextItem) ? 3000 : 350);
-                        }
-                    }
+                // 1. Вопрос / Задание читается обычной скоростью (mode: 'normal')
+                questionSections.forEach((entry, idx) => {
+                    const isLastQ = idx === questionSections.length - 1;
+                    playbackQueue.push({
+                        text: entry.text,
+                        mode: "normal",
+                        afterDelayMs: isLastQ ? 3000 : 350, // Пауза 3 сек между вопросом и ответом
+                        spanId: entry.spanId,
+                        cardId: entry.cardId
+                    });
                 });
+
+                // 2. Ответ / Решение:
+                // Первый проход — медленно (с паузами между словами по ползунку)
+                answerSections.forEach((entry, idx) => {
+                    const isLastA = idx === answerSections.length - 1;
+                    let delayAfter = 400;
+                    if (isLastA) {
+                        // Если это не задача (вопрос/тест) — пауза 4 сек перед нормальным повтором
+                        // Если это задача — пауза 3 сек перед следующим заданием
+                        delayAfter = isQuestion ? 4000 : 3000;
+                    }
+                    playbackQueue.push({
+                        text: entry.text,
+                        mode: "slow",
+                        afterDelayMs: delayAfter,
+                        spanId: entry.spanId,
+                        cardId: entry.cardId
+                    });
+                });
+
+                // 3. Если это НЕ задача (вопрос / тест) — спустя 4 секунды читаем ответ 2-й раз нормально!
+                if (isQuestion && answerSections.length > 0) {
+                    answerSections.forEach((entry, idx) => {
+                        const isLastRepeat = idx === answerSections.length - 1;
+                        playbackQueue.push({
+                            text: entry.text,
+                            mode: "normal",
+                            afterDelayMs: isLastRepeat ? 3000 : 350, // Пауза 3 сек перед следующим вопросом
+                            spanId: entry.spanId,
+                            cardId: entry.cardId
+                        });
+                    });
+                }
             });
         }
 
@@ -625,8 +686,8 @@
             document.querySelectorAll(".sentence").forEach(el => el.classList.remove("active-sentence"));
             document.querySelectorAll(".card").forEach(el => el.classList.remove("active-card"));
 
-            if (index >= 0 && index < sentenceQueue.length) {
-                const item = sentenceQueue[index];
+            if (index >= 0 && index < playbackQueue.length) {
+                const item = playbackQueue[index];
                 const spanEl = document.getElementById(item.spanId);
                 const cardEl = document.getElementById(item.cardId);
                 if (spanEl) {
@@ -639,112 +700,175 @@
             }
         }
 
-        function speakWordsSequentially(words, wordIdx, sessionId, rateToUse, onComplete) {
-            if (sessionId !== speakSessionId || !isSpeaking) return;
-            if (isPaused) {
-                nextTimer = setTimeout(() => speakWordsSequentially(words, wordIdx, sessionId, rateToUse, onComplete), 150);
-                return;
-            }
-            if (wordIdx >= words.length) {
-                onComplete();
-                return;
-            }
-
-            const utterance = new SpeechSynthesisUtterance(words[wordIdx]);
-            utterance.lang = "ru-RU";
-            utterance.rate = rateToUse;
-
-            utterance.onend = () => {
-                if (sessionId !== speakSessionId || !isSpeaking) return;
-                if (wordIdx < words.length - 1) {
-                    nextTimer = setTimeout(() => {
-                        speakWordsSequentially(words, wordIdx + 1, sessionId, rateToUse, onComplete);
-                    }, wordPauseMs);
-                } else {
-                    onComplete();
+        function sleep(ms, session) {
+            return new Promise((resolve) => {
+                if (ms <= 0 || session !== playSessionId) {
+                    resolve();
+                    return;
                 }
-            };
-
-            utterance.onerror = () => {};
-            window.speechSynthesis.speak(utterance);
+                const start = Date.now();
+                function check() {
+                    if (session !== playSessionId) {
+                        resolve();
+                        return;
+                    }
+                    if (isPaused) {
+                        activeTimeout = setTimeout(check, 100);
+                        return;
+                    }
+                    const elapsed = Date.now() - start;
+                    if (elapsed >= ms) {
+                        resolve();
+                    } else {
+                        activeTimeout = setTimeout(check, Math.min(100, ms - elapsed));
+                    }
+                }
+                check();
+            });
         }
 
-        function playFrom(index) {
-            if (!("speechSynthesis" in window)) {
-                alert("Ваш браузер не поддерживает голосовую озвучку.");
-                return;
+        async function speakChunk(text, rate, session) {
+            if (!text || session !== playSessionId) return;
+
+            while (isPaused && session === playSessionId) {
+                await new Promise(r => setTimeout(r, 100));
+            }
+            if (session !== playSessionId) return;
+
+            if (piperReady && piperModule) {
+                try {
+                    const wavBlob = await piperModule.predict({
+                        text: text,
+                        voiceId: PIPER_VOICE_ID
+                    });
+                    if (session !== playSessionId) return;
+
+                    const audioUrl = URL.createObjectURL(wavBlob);
+                    await new Promise((resolve) => {
+                        const audio = new Audio(audioUrl);
+                        audio.playbackRate = rate;
+                        activeAudio = audio;
+
+                        audio.onended = () => {
+                            URL.revokeObjectURL(audioUrl);
+                            activeAudio = null;
+                            resolve();
+                        };
+                        audio.onerror = () => {
+                            URL.revokeObjectURL(audioUrl);
+                            activeAudio = null;
+                            resolve();
+                        };
+                        audio.play().catch(() => {
+                            URL.revokeObjectURL(audioUrl);
+                            activeAudio = null;
+                            resolve();
+                        });
+                    });
+                    return;
+                } catch (e) {
+                    console.warn("Piper chunk error, fallback to speechSynthesis:", e);
+                }
             }
 
-            speakSessionId++;
-            const currentSession = speakSessionId;
-            if (nextTimer) {
-                clearTimeout(nextTimer);
-                nextTimer = null;
+            // Fallback на встроенный Web Speech API
+            if ("speechSynthesis" in window) {
+                await new Promise((resolve) => {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = "ru-RU";
+                    utterance.rate = rate;
+                    utterance.pitch = 0.88; // Чуть ниже тембр для мужского звучания
+                    utterance.onend = () => resolve();
+                    utterance.onerror = () => resolve();
+                    window.speechSynthesis.speak(utterance);
+                });
             }
+        }
 
-            window.speechSynthesis.cancel();
+        async function playFrom(index) {
+            playSessionId++;
+            const session = playSessionId;
+            clearPlaybackTimers();
+
             isPaused = false;
             updatePauseButton();
 
             if (index < 0) index = 0;
-            if (index >= sentenceQueue.length) {
+            if (index >= playbackQueue.length) {
                 isSpeaking = false;
                 highlightSentence(-1);
                 return;
             }
 
-            currentIndex = index;
             isSpeaking = true;
-            highlightSentence(currentIndex);
 
-            const item = sentenceQueue[currentIndex];
-            // Вопрос всегда читается обычной скоростью (1.0), а решение/ответ — выбранной скоростью
-            const rateToUse = item.isQuestion ? 1.0 : currentRate;
+            for (let i = index; i < playbackQueue.length; i++) {
+                if (session !== playSessionId) return;
 
-            const finishSentence = () => {
-                if (currentSession !== speakSessionId || !isSpeaking || isPaused) return;
-                nextTimer = setTimeout(() => {
-                    if (currentSession === speakSessionId && isSpeaking && !isPaused) {
-                        playFrom(currentIndex + 1);
+                currentIndex = i;
+                highlightSentence(i);
+
+                const item = playbackQueue[i];
+
+                if (item.mode === "normal") {
+                    // Обычное плавное чтение (вопрос или повтор ответа)
+                    await speakChunk(item.text, currentRate, session);
+                } else {
+                    // Медленное чтение ответа по словам с паузой wordPauseMs (300-2500 мс)
+                    const words = item.text.split(/\s+/).filter(w => w.length > 0);
+                    for (let w = 0; w < words.length; w++) {
+                        if (session !== playSessionId) return;
+                        await speakChunk(words[w], currentRate, session);
+                        if (w < words.length - 1 && session === playSessionId) {
+                            await sleep(wordPauseMs, session);
+                        }
                     }
-                }, item.pauseAfterMs || 350);
-            };
+                }
 
-            if (item.useWordPause && wordPauseMs > 0) {
-                const words = item.text.split(/\s+/).filter(w => w.length > 0);
-                speakWordsSequentially(words, 0, currentSession, rateToUse, finishSentence);
-            } else {
-                const utterance = new SpeechSynthesisUtterance(item.text);
-                utterance.lang = "ru-RU";
-                utterance.rate = rateToUse;
+                if (session !== playSessionId) return;
+                await sleep(item.afterDelayMs, session);
+            }
 
-                utterance.onend = finishSentence;
-                utterance.onerror = () => {};
+            if (session === playSessionId) {
+                isSpeaking = false;
+                highlightSentence(-1);
+            }
+        }
 
-                window.speechSynthesis.speak(utterance);
+        function clearPlaybackTimers() {
+            if (activeTimeout) {
+                clearTimeout(activeTimeout);
+                activeTimeout = null;
+            }
+            if (activeAudio) {
+                activeAudio.pause();
+                activeAudio = null;
+            }
+            if ("speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
             }
         }
 
         function rewindTwo() {
-            if (sentenceQueue.length === 0) return;
+            if (playbackQueue.length === 0) return;
             const target = Math.max(0, currentIndex - 2);
             playFrom(target);
         }
 
         function togglePause() {
-            if (!("speechSynthesis" in window)) return;
-
-            if (!isSpeaking && sentenceQueue.length > 0) {
+            if (!isSpeaking && playbackQueue.length > 0) {
                 playFrom(currentIndex);
                 return;
             }
 
+            isPaused = !isPaused;
             if (isPaused) {
-                window.speechSynthesis.resume();
-                isPaused = false;
+                if (activeAudio) activeAudio.pause();
+                if ("speechSynthesis" in window) window.speechSynthesis.pause();
             } else {
-                window.speechSynthesis.pause();
-                isPaused = true;
+                if (activeAudio) activeAudio.play().catch(() => {});
+                if ("speechSynthesis" in window) window.speechSynthesis.resume();
             }
             updatePauseButton();
         }
@@ -758,26 +882,18 @@
             speedIndex = (speedIndex + 1) % speeds.length;
             currentRate = speeds[speedIndex];
             document.getElementById("speedBtn").innerText = `⚡ ${currentRate.toFixed(2).replace(/\.00$/, ".0")}x`;
-
-            if (isSpeaking && !isPaused) {
-                playFrom(currentIndex);
+            if (activeAudio) {
+                activeAudio.playbackRate = currentRate;
             }
         }
 
         function stopSpeech() {
-            speakSessionId++;
-            if (nextTimer) {
-                clearTimeout(nextTimer);
-                nextTimer = null;
-            }
+            playSessionId++;
             isSpeaking = false;
             isPaused = false;
             updatePauseButton();
-            if ("speechSynthesis" in window) {
-                window.speechSynthesis.cancel();
-            }
-            document.querySelectorAll(".sentence").forEach(el => el.classList.remove("active-sentence"));
-            document.querySelectorAll(".card").forEach(el => el.classList.remove("active-card"));
+            clearPlaybackTimers();
+            highlightSentence(-1);
         }
     </script>
 </body>
