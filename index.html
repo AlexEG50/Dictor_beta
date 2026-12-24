@@ -464,9 +464,10 @@
 - Если задание — текстовая задача (item_type = "physics_task"): оформи её по порядку в sub_items строго как "Дано", "Найти", "Решение", "Ответ".
 
 3) ЕСЛИ ЭТО ТЕСТ ПО ХИМИИ ИЛИ ТЕОРЕТИЧЕСКИЙ ВОПРОС (item_type = "question"):
-- Сначала укажи само задание, затем в sub_items дай ответ по пунктам с единицами измерения.
-- Сложные химические формулы диктуй по буквам и индексам (например, PCl5 — "пэ, цэ, эль пять снизу").
-- Если в тесте есть определения, давай их максимально кратко и по сути.
+- Если нужно выбрать вариант ответа: сначала читаешь задание, затем делаешь остановку в 1 секунду, и говоришь ответ.
+- Пауза между заданиями — 4 секунды, а между задачами (где "Дано", "Решение", "Найти") — пауза 10 секунд.
+- Если нужно решить задание — пишешь "Дано", "Решение", "Ответ". Решение должно быть СТРОГО по формулам; когда говоришь формулу, то говоришь её со скоростью 0,75.
+- ВСЕ ФОРМУЛЫ ТЫ ДОЛЖЕН ЧИТАТЬ ПО-АНГЛИЙСКИ, НАПРИМЕР: CH₄ — это "СИ АШ 4 снизу". А знак ≡ — знак тождества.
 
 ПРИМЕРЫ ЗАМЕНЫ СИМВОЛОВ:
 - "=" -> "равно"
@@ -622,6 +623,34 @@
                         rateMultiplier: isFormula ? 0.65 : 0.75
                     });
                 }
+            } else if (mode === "chemistry_answer") {
+                if (/<<(.*?)>>/.test(withoutVisual)) {
+                    const parts = withoutVisual.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
+                    parts.forEach((part, idx) => {
+                        const isFormulaTag = part.startsWith("<<") && part.endsWith(">>");
+                        const cleanPart = cleanTextForPlainSpeech(part);
+                        if (!cleanPart) return;
+                        playbackSteps.push({
+                            type: "speak",
+                            text: cleanPart,
+                            spanId,
+                            cardId,
+                            isSentenceStart: idx === 0,
+                            rateMultiplier: isFormulaTag ? 0.75 : 0.75
+                        });
+                    });
+                } else {
+                    const clean = cleanTextForPlainSpeech(withoutVisual);
+                    const isFormula = isFormulaPhrase(clean);
+                    playbackSteps.push({
+                        type: "speak",
+                        text: clean,
+                        spanId,
+                        cardId,
+                        isSentenceStart: true,
+                        rateMultiplier: isFormula ? 0.75 : 0.75
+                    });
+                }
             } else {
                 const clean = cleanTextForPlainSpeech(withoutVisual);
                 playbackSteps.push({ type: "speak", text: clean, spanId, cardId, isSentenceStart: true, rateMultiplier: 1.0 });
@@ -705,6 +734,7 @@
 
                     const isEnglishBlank = itemType === "write_word" || itemType === "choose_word" || /\[\[(.*?)\]\]/.test(sub.content) || /\{\{(.*?)\}\}/.test(sub.content);
                     const isPhysics = itemType === "physics_question" || itemType === "physics_task";
+                    const isChemistry = itemType === "question";
 
                     sentenceElements.forEach(({ span, spanId, sentText, sIdx }) => {
                         const startStepIdx = playbackSteps.length;
@@ -716,6 +746,9 @@
                         } else if (isPhysics) {
                             const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
                             addSentenceToSteps(textWithLabel, spanId, cardId, "physics_answer");
+                        } else if (isChemistry) {
+                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
+                            addSentenceToSteps(textWithLabel, spanId, cardId, "chemistry_answer");
                         } else {
                             const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
                             addSentenceToSteps(textWithLabel, spanId, cardId, "normal");
@@ -723,13 +756,14 @@
                     });
 
                     if (subIdx < subItems.length - 1) {
-                        playbackSteps.push({ type: "pause", fixedMs: 2500, spanId: null, cardId });
+                        const chemistryOrTask = (itemType === "question" || itemType === "physics_task");
+                        playbackSteps.push({ type: "pause", fixedMs: chemistryOrTask ? 10000 : 2500, spanId: null, cardId });
                     }
                 });
 
                 resultsDiv.appendChild(groupDiv);
                 if (itemIdx < items.length - 1) {
-                    playbackSteps.push({ type: "pause", fixedMs: 5000, spanId: null, cardId: null });
+                    playbackSteps.push({ type: "pause", fixedMs: 4000, spanId: null, cardId: null });
                 }
             });
 
