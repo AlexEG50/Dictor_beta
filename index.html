@@ -93,7 +93,7 @@
         <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" style="display: none;" onchange="handleFileInput(this)">
         <input type="file" id="galleryInput" accept="image/*" multiple style="display: none;" onchange="handleFileInput(this)">
         <div class="camera-container" id="cameraContainer">
-            <video id="cameraVideo" autoplay playsinline></video>
+            <video id="cameraVideo" autoplay playsinline muted></video>
             <div class="camera-controls">
                 <button type="button" onclick="capturePhoto()" style="background-color: #10b981;">📷 Снять кадр</button>
                 <button type="button" onclick="closeCamera()" style="background-color: #dc2626; width: auto; padding: 0 16px;">✖ Закрыть</button>
@@ -218,9 +218,13 @@
             input.type = input.type === "password" ? "text" : "password";
         }
 
-        // Надёжное открытие камеры: сначала getUserMedia, при неудаче — системная камера
+        // ===== КАМЕРА =====
         async function openCamera() {
             const video = document.getElementById("cameraVideo");
+            const container = document.getElementById("cameraContainer");
+            const nativeInput = document.getElementById("nativeCameraInput");
+
+            // 1) Пробуем открыть камеру в браузере (нужен HTTPS или localhost)
             if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                 try {
                     if (cameraStream) {
@@ -232,16 +236,24 @@
                         audio: false
                     });
                     video.srcObject = cameraStream;
-                    document.getElementById("cameraContainer").style.display = "block";
-                    try { await video.play(); } catch (e) {}
+                    container.style.display = "block";
+                    try {
+                        await video.play();
+                    } catch (e) {
+                        console.warn("video.play() failed:", e);
+                    }
                     return;
                 } catch (err) {
-                    // Камера в браузере недоступна (нет HTTPS, нет разрешения и т.п.) — открываем системную камеру
-                    document.getElementById("nativeCameraInput").click();
-                    return;
+                    console.warn("getUserMedia failed, fallback to native camera:", err);
                 }
             }
-            document.getElementById("nativeCameraInput").click();
+
+            // 2) Фолбэк — системная камера
+            try {
+                nativeInput.click();
+            } catch (e) {
+                alert("Не удалось открыть камеру. Разрешите доступ к камере в настройках браузера или откройте сайт по HTTPS.");
+            }
         }
 
         function closeCamera() {
@@ -256,7 +268,7 @@
 
         function capturePhoto() {
             const video = document.getElementById("cameraVideo");
-            if (!video.videoWidth) {
+            if (!video.videoWidth || !video.videoHeight) {
                 alert("Камера ещё не готова. Подождите секунду и попробуйте снова.");
                 return;
             }
