@@ -22,9 +22,12 @@
         .camera-container { display: none; margin-bottom: 12px; background: #0f172a; border-radius: 12px; overflow: hidden; position: relative; }
         .camera-container video { width: 100%; max-height: 360px; object-fit: cover; display: block; }
         .camera-controls { display: flex; gap: 8px; padding: 10px; background: #1e293b; }
-        .preview-box { display: none; margin-bottom: 12px; text-align: center; background: #f8fafc; padding: 10px; border-radius: 12px; border: 1px solid #cbd5e1; }
-        .preview-box img { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; margin: 0 auto 6px auto; }
-        .preview-status { font-size: 13px; color: #059669; font-weight: 600; }
+        .preview-box { display: none; margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 12px; border: 1px solid #cbd5e1; }
+        .preview-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+        .preview-item { position: relative; width: 90px; height: 90px; border-radius: 8px; overflow: hidden; border: 1px solid #cbd5e1; background: #fff; }
+        .preview-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .preview-item .del-btn { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border-radius: 50%; background: #dc2626; color: #fff; font-size: 13px; line-height: 22px; text-align: center; cursor: pointer; border: none; }
+        .preview-status { font-size: 13px; color: #059669; font-weight: 600; margin-bottom: 4px; }
         button { width: 100%; background-color: #2563eb; color: white; border: none; padding: 14px; font-size: 16px; border-radius: 10px; cursor: pointer; font-weight: 600; transition: opacity 0.2s; }
         button:active { opacity: 0.85; }
         button.icon-btn { width: auto; background-color: #475569; padding: 0 14px; font-size: 15px; }
@@ -78,7 +81,7 @@
                 <span>🎚 Тембр голоса (Pitch):</span>
                 <span class="badge-val" id="pitchVal">1.20</span>
             </div>
-            <input type="range" id="pitchSlider" min="1.20" max="2.20" step="0.05" value="1.20" oninput="updatePitchLabel()">
+            <input type="range" id="pitchSlider" min="0.80" max="1.50" step="0.05" value="1.20" oninput="updatePitchLabel()">
         </div>
     </div>
 
@@ -88,7 +91,7 @@
             <button type="button" class="photo-btn secondary" onclick="triggerGallery()">🖼 Из галереи</button>
         </div>
         <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" style="display: none;" onchange="handleFileInput(this)">
-        <input type="file" id="galleryInput" accept="image/*" style="display: none;" onchange="handleFileInput(this)">
+        <input type="file" id="galleryInput" accept="image/*" multiple style="display: none;" onchange="handleFileInput(this)">
         <div class="camera-container" id="cameraContainer">
             <video id="cameraVideo" autoplay playsinline></video>
             <div class="camera-controls">
@@ -97,8 +100,8 @@
             </div>
         </div>
         <div class="preview-box" id="previewBox">
-            <img id="previewImg" alt="Превью задачи">
-            <div class="preview-status" id="previewStatus">✅ Фото готово к решению</div>
+            <div class="preview-status" id="previewStatus">✅ Фото готовы к решению</div>
+            <div class="preview-list" id="previewList"></div>
         </div>
         <button id="solveBtn" onclick="solveTask()">Решить и продиктовать</button>
         <div class="loader" id="loader">⏳ Отправляю фото в Gemini...</div>
@@ -135,7 +138,7 @@
         let pauseTimer = null;
         let availableVoices = [];
 
-        let currentImageData = null;
+        let currentImagesData = [];
         let cameraStream = null;
 
         window.onload = () => {
@@ -201,7 +204,7 @@
                 return;
             }
             window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance("Е большое, прямая палочка наверху, кэ маленькое снизу, равно ноль целых двадцать пять сотых джоуля.");
+            const u = new SpeechSynthesisUtterance("Е большое, прямая палочка наверху, кэ маленькое снизу, равно Эм маленькое умножить на Вэ маленькое в квадрате, разделить на два, ноль целых двадцать пять сотых джоуля.");
             u.lang = "ru-RU";
             const v = getSelectedVoice(false);
             if (v) u.voice = v;
@@ -265,9 +268,7 @@
             ctx.drawImage(video, 0, 0, width, height);
 
             const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-            currentImageData = { base64: dataUrl.split(",")[1], mimeType: "image/jpeg" };
-            showPreview(dataUrl, "✅ Снимок с камеры готов");
-            closeCamera();
+            addImage(dataUrl, "Снимок с камеры");
         }
 
         function triggerGallery() {
@@ -276,52 +277,81 @@
         }
 
         function handleFileInput(input) {
-            const file = input.files && input.files[0];
-            if (!file) return;
+            const files = input.files;
+            if (!files || !files.length) return;
 
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const img = new Image();
-                img.onload = () => {
-                    const canvas = document.createElement("canvas");
-                    const MAX_SIZE = 1024;
-                    let width = img.width;
-                    let height = img.height;
+            Array.from(files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement("canvas");
+                        const MAX_SIZE = 1024;
+                        let width = img.width;
+                        let height = img.height;
 
-                    if (width > MAX_SIZE || height > MAX_SIZE) {
-                        if (width > height) {
-                            height = Math.round((height * MAX_SIZE) / width);
-                            width = MAX_SIZE;
-                        } else {
-                            width = Math.round((width * MAX_SIZE) / height);
-                            height = MAX_SIZE;
+                        if (width > MAX_SIZE || height > MAX_SIZE) {
+                            if (width > height) {
+                                height = Math.round((height * MAX_SIZE) / width);
+                                width = MAX_SIZE;
+                            } else {
+                                width = Math.round((width * MAX_SIZE) / height);
+                                height = MAX_SIZE;
+                            }
                         }
-                    }
-                    canvas.width = width;
-                    canvas.height = height;
-                    const ctx = canvas.getContext("2d");
-                    ctx.drawImage(img, 0, 0, width, height);
-                    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-                    currentImageData = { base64: dataUrl.split(",")[1], mimeType: "image/jpeg" };
-                    showPreview(dataUrl, "✅ Выбрано: " + file.name);
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext("2d");
+                        ctx.drawImage(img, 0, 0, width, height);
+                        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+                        addImage(dataUrl, file.name);
+                    };
+                    img.onerror = () => addImage(e.target.result, file.name);
+                    img.src = e.target.result;
                 };
-                img.onerror = () => {
-                    currentImageData = { base64: e.target.result.split(",")[1], mimeType: file.type || "image/jpeg" };
-                    showPreview(e.target.result, "✅ Выбрано: " + file.name);
-                };
-                img.src = e.target.result;
-            };
-            reader.readAsDataURL(file);
+                reader.readAsDataURL(file);
+            });
             input.value = "";
         }
 
-        function showPreview(dataUrl, labelText) {
+        function addImage(dataUrl, label) {
+            const base64 = dataUrl.split(",")[1];
+            currentImagesData.push({ base64, mimeType: "image/jpeg", label });
+            renderPreviews();
+        }
+
+        function removeImage(idx) {
+            currentImagesData.splice(idx, 1);
+            renderPreviews();
+        }
+
+        function renderPreviews() {
             const box = document.getElementById("previewBox");
-            const img = document.getElementById("previewImg");
+            const list = document.getElementById("previewList");
             const status = document.getElementById("previewStatus");
-            img.src = dataUrl;
-            status.innerText = labelText;
+            list.innerHTML = "";
+
+            if (currentImagesData.length === 0) {
+                box.style.display = "none";
+                return;
+            }
             box.style.display = "block";
+            status.innerText = `✅ Фото готовы к решению: ${currentImagesData.length}`;
+
+            currentImagesData.forEach((img, idx) => {
+                const item = document.createElement("div");
+                item.className = "preview-item";
+                const el = document.createElement("img");
+                el.src = "data:" + img.mimeType + ";base64," + img.base64;
+                item.appendChild(el);
+                const del = document.createElement("button");
+                del.className = "del-btn";
+                del.type = "button";
+                del.innerText = "✕";
+                del.onclick = () => removeImage(idx);
+                item.appendChild(del);
+                list.appendChild(item);
+            });
         }
 
         function splitIntoSentences(text) {
@@ -352,12 +382,54 @@
                 .replace(/\[\[(.*?)\]\]/g, "$1")
                 .replace(/\{\{(.*?)\}\}/g, "$1")
                 .replace(/\(\(+|\)\)+/g, "")
+                .replace(/\((?:пауза|pause)[^)]*\)/gi, "")
+                .replace(/\)\.\s*$/g, "")
+                .replace(/\(\s*$/g, "")
+                .replace(/^\s*\)/g, "")
                 .replace(/\s+/g, " ")
                 .trim();
         }
 
         function isFormulaPhrase(str) {
             return /(равно|плюс|минус|умножить|разделить|в квадрате|в кубе|корень|дробь|градус)/i.test(str);
+        }
+
+        function looksLikeFormula(str) {
+            return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
+        }
+
+        // Разбивает строку на токены: текст, формулы (<<...>>), между ними — паузы 400мс
+        function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
+            if (/<<(.*?)>>/.test(text)) {
+                const parts = text.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
+                parts.forEach((part, idx) => {
+                    const isFormulaTag = part.startsWith("<<") && part.endsWith(">>");
+                    const cleanPart = cleanTextForPlainSpeech(part);
+                    if (!cleanPart) return;
+                    if (idx > 0) {
+                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                    }
+                    playbackSteps.push({
+                        type: "speak",
+                        text: cleanPart,
+                        spanId,
+                        cardId,
+                        isSentenceStart: idx === 0,
+                        rateMultiplier: isFormulaTag ? formulaRate : normalRate
+                    });
+                });
+            } else {
+                const clean = cleanTextForPlainSpeech(text);
+                const isFormula = isFormulaPhrase(clean) || looksLikeFormula(clean);
+                playbackSteps.push({
+                    type: "speak",
+                    text: clean,
+                    spanId,
+                    cardId,
+                    isSentenceStart: true,
+                    rateMultiplier: isFormula ? formulaRate : normalRate
+                });
+            }
         }
 
         async function callGeminiWithFallback(apiKey, payload) {
@@ -418,7 +490,7 @@
                 alert("Вставьте ваш API-ключ в верхнее поле!");
                 return;
             }
-            if (!currentImageData) {
+            if (!currentImagesData.length) {
                 alert("Сначала сделайте фото или выберите изображение задачи!");
                 return;
             }
@@ -440,476 +512,40 @@
 ВАЖНО ПРО ДЕСЯТИЧНЫЕ ДРОБИ И ЕДИНИЦЫ ИЗМЕРЕНИЯ:
 - Все десятичные дроби (особенно начинающиеся на ноль, например 0,25 или 0.5) ВСЕГДА пиши полными словами с нулём: "ноль целых двадцать пять сотых", "ноль целых пять десятых", чтобы диктор никогда не терял ноль!
 - В блоках "Дано", при подстановке чисел и в итоговом "Ответе" ВСЕГДА указывай единицы измерения (килограмм, моль, метров в секунду, джоулей, паскалей, ньютонов и т.д.).
+- НИКАКИХ служебных пометок вроде "(пауза 5 сек)", "(pause)" в тексте. Паузы задаются только структурой.
+
+АНГЛИЙСКИЕ ОБОЗНАЧЕНИЯ ПЕРЕМЕННЫХ:
+- Все латинские буквы-переменные читаются по-английски: n — "эн", v — "ви", m — "эм", E — "и", V — "ви" (большое), S — "эс", T — "ти", F — "эф", p — "пи", R — "ар", C — "си", H — "эйч", O — "оу", N — "эн", k — "кей", x — "экс", y — "уай", z — "зет".
+- НЕ используй русские фонетические имена вроде "ню", "вэ", "тэ", "эф" для латинских букв — только английские ("эн", "ви", "ти", "эф").
+- Пример: n — "эн", v — "ви", m — "эм".
+
+ВАРИАНТЫ ОТВЕТОВ:
+- Если в задании есть варианты ответа (A/B/C/D или А/Б/В/Г), ВКЛЮЧАЙ их прямо в текст задания (в task_prompt или sub_items).
+- В тестовой части: сначала задание, затем пауза (задаётся структурой), затем слово "Ответ" и сам ответ.
+
+ДИКТОВКА ЗАПИСИ ФОРМУЛ (ОЧЕНЬ ВАЖНО):
+- Система должна говорить так, как нужно ПИСАТЬ формулу. Например: "Напишем формулу Аш два снизу О".
+- Индексы читаются как "... снизу": CH₄ — "СИ Аш 4 снизу" (буквы — по-английски, индекс — "снизу").
+- Скобки читаются словами: V(CH₄) — "Ви большое, открыть скобки, СИ большое, АШ большое 4 снизу, закрыть скобки".
+- Если формулы в задании нет, а ИИ её использует — озвучивай её чётко и полностью, без сокращений.
+- Каждую формулу словами заключай в двойные угловые скобки <<...>>, чтобы диктор прочитал её медленно. Рядом можно указать символьную запись в ((...)) только для экрана.
+- Никаких "лишних" знаков вроде ")." в конце фраз.
 
 СТРУКТУРА ОТВЕТА ПО ПРЕДМЕТАМ:
 
 1) ЕСЛИ ЭТО ТЕСТ ПО АНГЛИЙСКОМУ ЯЗЫКУ:
-- Разбивай каждый отдельный пункт упражнения (1, 2, 3 и т.д.) в отдельный элемент массива sub_items (пауза между пунктами 2.5 сек, между заданиями — 5 сек).
+- Разбивай каждый отдельный пункт упражнения (1, 2, 3 и т.д.) в отдельный элемент массива sub_items.
 - Различай, нужно ли слово НАПИСАТЬ/ОБРАЗОВАТЬ самому или просто ВЫБРАТЬ из предложенных вариантов:
-  а) Если слово нужно НАПИСАТЬ или ИЗМЕНИТЬ форму самому: поставь item_type = "write_word" и заключи слово в двойные квадратные скобки: There [[went]] a boy. (Плеер продиктует это слово целиком, а затем по буквам с задержкой 0.7 сек).
-  б) Если слово нужно просто ВЫБРАТЬ из готовых вариантов (тест a/b/c, выбор из двух слов в скобках): поставь item_type = "choose_word" и заключи выбранное слово в двойные фигурные скобки: There {{is}} a cat. (Плеер выделит слово паузой и интонацией, но НЕ будет диктовать его по буквам).
-- Если на фото связный текст с пропусками, в поле full_clean_text верни весь текст целиком с уже вставленными словами (без скобок), чтобы диктор перечитал его в конце с нормальной интонацией.
+  а) Если слово нужно НАПИСАТЬ или ИЗМЕНИТЬ форму самому: поставь item_type = "write_word" и заключи слово в двойные квадратные скобки: There [[went]] a boy.
+  б) Если слово нужно просто ВЫБРАТЬ из готовых вариантов: поставь item_type = "choose_word" и заключи выбранное слово в двойные фигурные скобки: There {{is}} a cat.
+- Если на фото связный текст с пропусками, в поле full_clean_text верни весь текст целиком с уже вставленными словами (без скобок).
 
 2) ЕСЛИ ЭТО ТЕСТ ИЛИ ЗАДАЧА ПО ФИЗИКЕ:
 - РЕШАЙ СТРОГО ПО ФОРМУЛАМ И МАКСИМАЛЬНО ПОДРОБНО ПО ШАГАМ: даже если задача решается в 1-2 действия, распиши цепочку формул (1. Исходная формула, 2. Вспомогательная формула при наличии, 3. Выраженная рабочая формула, 4. Подстановка чисел с единицами измерения, 5. Расчёт и ответ с единицами измерения). Минимум словесных рассуждений!
 - ОЧЕНЬ ВАЖНО — ДИКТОВКА ПЕРЕМЕННЫХ КАК НА ДИКТАНТЕ: каждую букву, регистр, черту сверху и индекс расшифровывай словами так, как диктуют вслух:
-  * Например, E_к (кинетическая энергия) -> ВСЕГДА пиши: "Е большое, прямая палочка наверху, кэ маленькое снизу"
-  * Например, v с чертой (средняя скорость или вектор) -> "Вэ маленькое, прямая палочка наверху"
+  * Например, E_к -> "И большое, прямая палочка наверху, кей маленькое снизу"
+  * Например, v с чертой -> "Ви маленькое, прямая палочка наверху"
   * Например, m_0 -> "Эм маленькое, ноль снизу"
-  * Все переменные озвучивай фонетически ("Вэ", "Эс", "Тэ", "Эм", "Эф", "Ро", "Ню").
+  * Все переменные озвучивай по-английски ("Ви", "Эс", "Ти", "Эм", "Эф", "Ар", "Эн").
 - ОБЯЗАТЕЛЬНЫЙ ФОРМАТ ЗАПИСИ КАЖДОЙ ФОРМУЛЫ:
-  Каждую формулу словами ОБЯЗАТЕЛЬНО заключай в двойные угловые скобки <<...>>, чтобы диктор гарантированно прочитал её медленно со скоростью 0.65, а рядом при желании можешь указать символьную запись в двойных круглых скобках ((...)) только для экрана (не оставляй незакрытых скобок!).
-  Пример: <<Е большое, прямая палочка наверху, кэ маленькое снизу, равно Эм маленькое умножить на Вэ маленькое в квадрате, разделить на два>> ((E_к = m * v^2 / 2)).
-- Если в задании нужно выбрать варианты ответа (item_type = "physics_question"): разбей пункты в sub_items, назови правильный вариант и формулу в <<...>>.
-- Если задание — текстовая задача (item_type = "physics_task"): оформи её по порядку в sub_items строго как "Дано", "Найти", "Решение", "Ответ".
-
-3) ЕСЛИ ЭТО ТЕСТ ПО ХИМИИ ИЛИ ТЕОРЕТИЧЕСКИЙ ВОПРОС (item_type = "question"):
-- Если нужно выбрать вариант ответа: сначала читаешь задание, затем делаешь остановку в 1 секунду, и говоришь ответ.
-- Пауза между заданиями — 4 секунды, а между задачами (где "Дано", "Решение", "Найти") — пауза 10 секунд.
-- Если нужно решить задание — пишешь "Дано", "Решение", "Ответ". Решение должно быть СТРОГО по формулам; когда говоришь формулу, то говоришь её со скоростью 0,75.
-- ВСЕ ФОРМУЛЫ ТЫ ДОЛЖЕН ЧИТАТЬ ПО-АНГЛИЙСКИ, НАПРИМЕР: CH₄ — это "СИ АШ 4 снизу". А знак ≡ — знак тождества.
-
-ПРИМЕРЫ ЗАМЕНЫ СИМВОЛОВ:
-- "=" -> "равно"
-- "+" -> "плюс", "-" -> "минус"
-- "*" или "·" -> "умножить"
-- "/" -> "разделить на"
-- "x²" -> "икс в квадрате"
-- "см²" -> "квадратных сантиметров"
-- "∠ABC = 90°" -> "угол А Бэ Цэ равен девяноста градусам"`;
-
-                const payload = {
-                    contents: [{
-                        parts: [
-                            { text: promptText },
-                            { inline_data: { mime_type: currentImageData.mimeType, data: currentImageData.base64 } }
-                        ]
-                    }],
-                    generationConfig: {
-                        response_mime_type: "application/json",
-                        response_schema: {
-                            type: "OBJECT",
-                            properties: {
-                                full_clean_text: { type: "STRING" },
-                                items: {
-                                    type: "ARRAY",
-                                    items: {
-                                        type: "OBJECT",
-                                        properties: {
-                                            item_title: { type: "STRING" },
-                                            task_prompt: { type: "STRING" },
-                                            item_type: {
-                                                type: "STRING",
-                                                enum: ["write_word", "choose_word", "physics_question", "physics_task", "question"]
-                                            },
-                                            sub_items: {
-                                                type: "ARRAY",
-                                                items: {
-                                                    type: "OBJECT",
-                                                    properties: {
-                                                        label: { type: "STRING" },
-                                                        content: { type: "STRING" }
-                                                    },
-                                                    required: ["label", "content"]
-                                                }
-                                            }
-                                        },
-                                        required: ["item_title", "task_prompt", "item_type", "sub_items"]
-                                    }
-                                }
-                            },
-                            required: ["items"]
-                        },
-                        temperature: 0.2
-                    }
-                };
-
-                const rawJson = await callGeminiWithFallback(apiKey, payload);
-                const firstBrace = rawJson.indexOf("{");
-                const lastBrace = rawJson.lastIndexOf("}");
-                const cleanJson = (firstBrace !== -1 && lastBrace !== -1) ? rawJson.slice(firstBrace, lastBrace + 1) : rawJson;
-                const parsed = JSON.parse(cleanJson);
-
-                if (!parsed.items || !Array.isArray(parsed.items) || parsed.items.length === 0) {
-                    throw new Error("Не удалось распознать задания на изображении.");
-                }
-
-                buildUIAndQueue(parsed.items, parsed.full_clean_text || "");
-                document.getElementById("playerBar").style.display = "flex";
-                playStep(0);
-
-            } catch (err) {
-                alert("Ошибка: " + (err.message || "Неизвестный сбой"));
-            } finally {
-                btn.disabled = false;
-                loader.style.display = "none";
-            }
-        }
-
-        function spellWordToSteps(word, spanId, cardId) {
-            const cleanWord = word.replace(/[^a-zA-Zа-яА-ЯёЁ0-9'-]/g, "");
-            playbackSteps.push({ type: "speak", text: cleanWord, spanId, cardId, isSentenceStart: false, rateMultiplier: 0.9 });
-            playbackSteps.push({ type: "pause", fixedMs: 700, spanId, cardId });
-
-            const letters = cleanWord.split("");
-            letters.forEach((ch, lIdx) => {
-                if (ch === " " || ch === "-" || ch === "'") return;
-                playbackSteps.push({
-                    type: "speak",
-                    text: ch.toLowerCase(),
-                    spanId,
-                    cardId,
-                    isSentenceStart: false,
-                    rateMultiplier: 0.85,
-                    forceLang: hasLatin(ch) ? "en-US" : "ru-RU"
-                });
-                if (lIdx < letters.length - 1) {
-                    playbackSteps.push({ type: "pause", fixedMs: 700, spanId, cardId });
-                }
-            });
-        }
-
-        function addSentenceToSteps(sentText, spanId, cardId, mode) {
-            const withoutVisual = sentText.replace(/\(\(.*?\)\)/g, "").replace(/\(\(+|\)\)+/g, "").replace(/\s+/g, " ").trim();
-            if (!withoutVisual) return;
-
-            if (mode === "english_blank" && (/\[\[(.*?)\]\]/.test(withoutVisual) || /\{\{(.*?)\}\}/.test(withoutVisual))) {
-                const parts = withoutVisual.split(/(\[\[.*?\]\]|\{\{.*?\}\})/g).filter(p => p.trim().length > 0);
-                parts.forEach((part, idx) => {
-                    const isWrite = part.startsWith("[[") && part.endsWith("]]");
-                    const isChoose = part.startsWith("{{") && part.endsWith("}}");
-
-                    if (isWrite) {
-                        const word = part.slice(2, -2).trim();
-                        if (!word) return;
-                        playbackSteps.push({ type: "pause", fixedMs: 450, spanId, cardId });
-                        spellWordToSteps(word, spanId, cardId);
-                        playbackSteps.push({ type: "pause", fixedMs: 450, spanId, cardId });
-                    } else if (isChoose) {
-                        const word = part.slice(2, -2).trim();
-                        if (!word) return;
-                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
-                        playbackSteps.push({ type: "speak", text: word, spanId, cardId, isSentenceStart: idx === 0, rateMultiplier: 0.85 });
-                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
-                    } else {
-                        playbackSteps.push({ type: "speak", text: part.trim(), spanId, cardId, isSentenceStart: idx === 0, rateMultiplier: 1.0 });
-                    }
-                });
-            } else if (mode === "physics_answer") {
-                if (/<<(.*?)>>/.test(withoutVisual)) {
-                    const parts = withoutVisual.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
-                    parts.forEach((part, idx) => {
-                        const isFormulaTag = part.startsWith("<<") && part.endsWith(">>");
-                        const cleanPart = cleanTextForPlainSpeech(part);
-                        if (!cleanPart) return;
-                        playbackSteps.push({
-                            type: "speak",
-                            text: cleanPart,
-                            spanId,
-                            cardId,
-                            isSentenceStart: idx === 0,
-                            rateMultiplier: isFormulaTag ? 0.65 : 0.75
-                        });
-                    });
-                } else {
-                    const clean = cleanTextForPlainSpeech(withoutVisual);
-                    const isFormula = isFormulaPhrase(clean);
-                    playbackSteps.push({
-                        type: "speak",
-                        text: clean,
-                        spanId,
-                        cardId,
-                        isSentenceStart: true,
-                        rateMultiplier: isFormula ? 0.65 : 0.75
-                    });
-                }
-            } else if (mode === "chemistry_answer") {
-                if (/<<(.*?)>>/.test(withoutVisual)) {
-                    const parts = withoutVisual.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
-                    parts.forEach((part, idx) => {
-                        const isFormulaTag = part.startsWith("<<") && part.endsWith(">>");
-                        const cleanPart = cleanTextForPlainSpeech(part);
-                        if (!cleanPart) return;
-                        playbackSteps.push({
-                            type: "speak",
-                            text: cleanPart,
-                            spanId,
-                            cardId,
-                            isSentenceStart: idx === 0,
-                            rateMultiplier: isFormulaTag ? 0.75 : 0.75
-                        });
-                    });
-                } else {
-                    const clean = cleanTextForPlainSpeech(withoutVisual);
-                    const isFormula = isFormulaPhrase(clean);
-                    playbackSteps.push({
-                        type: "speak",
-                        text: clean,
-                        spanId,
-                        cardId,
-                        isSentenceStart: true,
-                        rateMultiplier: isFormula ? 0.75 : 0.75
-                    });
-                }
-            } else {
-                const clean = cleanTextForPlainSpeech(withoutVisual);
-                playbackSteps.push({ type: "speak", text: clean, spanId, cardId, isSentenceStart: true, rateMultiplier: 1.0 });
-            }
-        }
-
-        function buildUIAndQueue(items, fullCleanText) {
-            const resultsDiv = document.getElementById("results");
-            resultsDiv.innerHTML = "";
-            playbackSteps = [];
-            let collectedEnglishSentences = [];
-
-            items.forEach((item, itemIdx) => {
-                const groupDiv = document.createElement("div");
-                groupDiv.className = "task-group";
-
-                const titleDiv = document.createElement("div");
-                titleDiv.className = "task-title";
-                titleDiv.innerText = item.item_title || `Задание ${itemIdx + 1}`;
-                groupDiv.appendChild(titleDiv);
-
-                const itemType = item.item_type || "question";
-
-                if (item.task_prompt) {
-                    const promptCardId = `card-prompt-${itemIdx}`;
-                    const promptCard = document.createElement("div");
-                    promptCard.className = "card";
-                    promptCard.id = promptCardId;
-
-                    const h3 = document.createElement("h3");
-                    h3.innerText = "Задание";
-                    promptCard.appendChild(h3);
-
-                    const pDiv = document.createElement("div");
-                    pDiv.className = "sentences-container";
-
-                    splitIntoSentences(item.task_prompt).forEach((pSent, pIdx) => {
-                        const spanId = `prompt-sent-${itemIdx}-${pIdx}`;
-                        const span = document.createElement("span");
-                        span.className = "sentence";
-                        span.id = spanId;
-                        span.innerHTML = formatHtmlForDisplay(pSent) + " ";
-                        const startStepIdx = playbackSteps.length;
-                        span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
-                        pDiv.appendChild(span);
-                        addSentenceToSteps(pSent, spanId, promptCardId, "normal");
-                    });
-
-                    promptCard.appendChild(pDiv);
-                    groupDiv.appendChild(promptCard);
-                    playbackSteps.push({ type: "pause", fixedMs: 2500, spanId: null, cardId: promptCardId });
-                }
-
-                const subItems = item.sub_items || [];
-                subItems.forEach((sub, subIdx) => {
-                    const cardId = `card-${itemIdx}-${subIdx}`;
-                    const cardDiv = document.createElement("div");
-                    cardDiv.className = "card";
-                    cardDiv.id = cardId;
-
-                    const h3 = document.createElement("h3");
-                    h3.innerText = sub.label || `Пункт ${subIdx + 1}`;
-                    cardDiv.appendChild(h3);
-
-                    const pDiv = document.createElement("div");
-                    pDiv.className = "sentences-container";
-
-                    const sentenceElements = [];
-                    splitIntoSentences(sub.content).forEach((sentText, sIdx) => {
-                        const spanId = `sent-${itemIdx}-${subIdx}-${sIdx}`;
-                        const span = document.createElement("span");
-                        span.className = "sentence";
-                        span.id = spanId;
-                        span.innerHTML = formatHtmlForDisplay(sentText) + " ";
-                        pDiv.appendChild(span);
-                        sentenceElements.push({ span, spanId, sentText, sIdx });
-                    });
-
-                    cardDiv.appendChild(pDiv);
-                    groupDiv.appendChild(cardDiv);
-
-                    const isEnglishBlank = itemType === "write_word" || itemType === "choose_word" || /\[\[(.*?)\]\]/.test(sub.content) || /\{\{(.*?)\}\}/.test(sub.content);
-                    const isPhysics = itemType === "physics_question" || itemType === "physics_task";
-                    const isChemistry = itemType === "question";
-
-                    sentenceElements.forEach(({ span, spanId, sentText, sIdx }) => {
-                        const startStepIdx = playbackSteps.length;
-                        span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
-
-                        if (isEnglishBlank) {
-                            addSentenceToSteps(sentText, spanId, cardId, "english_blank");
-                            collectedEnglishSentences.push(cleanTextForPlainSpeech(sentText));
-                        } else if (isPhysics) {
-                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
-                            addSentenceToSteps(textWithLabel, spanId, cardId, "physics_answer");
-                        } else if (isChemistry) {
-                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
-                            addSentenceToSteps(textWithLabel, spanId, cardId, "chemistry_answer");
-                        } else {
-                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
-                            addSentenceToSteps(textWithLabel, spanId, cardId, "normal");
-                        }
-                    });
-
-                    if (subIdx < subItems.length - 1) {
-                        const chemistryOrTask = (itemType === "question" || itemType === "physics_task");
-                        playbackSteps.push({ type: "pause", fixedMs: chemistryOrTask ? 10000 : 2500, spanId: null, cardId });
-                    }
-                });
-
-                resultsDiv.appendChild(groupDiv);
-                if (itemIdx < items.length - 1) {
-                    playbackSteps.push({ type: "pause", fixedMs: 4000, spanId: null, cardId: null });
-                }
-            });
-
-            const finalTextToRead = fullCleanText.trim() || (collectedEnglishSentences.length > 0 ? collectedEnglishSentences.join(" ") : "");
-            if (finalTextToRead) {
-                const fullCardId = "card-full-text";
-                const fullCard = document.createElement("div");
-                fullCard.className = "card full-text-card";
-                fullCard.id = fullCardId;
-
-                const h3 = document.createElement("h3");
-                h3.innerText = "📖 Полный текст с нормальной интонацией";
-                fullCard.appendChild(h3);
-
-                const pDiv = document.createElement("div");
-                pDiv.className = "sentences-container";
-                playbackSteps.push({ type: "pause", fixedMs: 5000, spanId: null, cardId: fullCardId });
-
-                splitIntoSentences(finalTextToRead).forEach((fSent, idx) => {
-                    const spanId = `full-sent-${idx}`;
-                    const span = document.createElement("span");
-                    span.className = "sentence";
-                    span.id = spanId;
-                    span.innerText = fSent + " ";
-                    const startStepIdx = playbackSteps.length;
-                    span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
-                    pDiv.appendChild(span);
-                    addSentenceToSteps(fSent, spanId, fullCardId, "normal");
-                });
-
-                fullCard.appendChild(pDiv);
-                resultsDiv.appendChild(fullCard);
-            }
-        }
-
-        function highlightStep(step) {
-            document.querySelectorAll(".sentence").forEach(el => el.classList.remove("active-sentence"));
-            document.querySelectorAll(".card").forEach(el => el.classList.remove("active-card"));
-            if (!step) return;
-            if (step.spanId) {
-                const spanEl = document.getElementById(step.spanId);
-                if (spanEl) {
-                    spanEl.classList.add("active-sentence");
-                    spanEl.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
-            }
-            if (step.cardId) {
-                const cardEl = document.getElementById(step.cardId);
-                if (cardEl) cardEl.classList.add("active-card");
-            }
-        }
-
-        function playStep(index) {
-            if (!("speechSynthesis" in window)) {
-                alert("Ваш браузер не поддерживает голосовую озвучку.");
-                return;
-            }
-            clearTimeout(pauseTimer);
-            window.speechSynthesis.cancel();
-            isPaused = false;
-            updatePauseButton();
-
-            if (index < 0) index = 0;
-            if (index >= playbackSteps.length) {
-                isSpeaking = false;
-                highlightStep(null);
-                return;
-            }
-
-            currentStepIndex = index;
-            isSpeaking = true;
-            const step = playbackSteps[currentStepIndex];
-            highlightStep(step);
-
-            if (step.type === "pause") {
-                const delay = step.fixedMs !== undefined ? step.fixedMs : 400;
-                pauseTimer = setTimeout(() => {
-                    if (isSpeaking && !isPaused) playStep(currentStepIndex + 1);
-                }, delay);
-                return;
-            }
-
-            const utterance = new SpeechSynthesisUtterance(step.text);
-            const isEn = step.forceLang ? (step.forceLang === "en-US") : hasLatin(step.text);
-            utterance.lang = isEn ? "en-US" : "ru-RU";
-            const selectedVoice = getSelectedVoice(isEn);
-            if (selectedVoice) utterance.voice = selectedVoice;
-            utterance.pitch = getPitchVal();
-            const mult = step.rateMultiplier || 1.0;
-            utterance.rate = Math.max(0.45, Math.min(2.5, currentRate * mult));
-
-            utterance.onend = () => { if (isSpeaking && !isPaused) playStep(currentStepIndex + 1); };
-            utterance.onerror = () => {};
-            window.speechSynthesis.speak(utterance);
-        }
-
-        function rewindTwo() {
-            if (playbackSteps.length === 0) return;
-            let sentencesBack = 0;
-            let target = currentStepIndex;
-            for (let i = currentStepIndex - 1; i >= 0; i--) {
-                if (playbackSteps[i].type === "speak" && playbackSteps[i].isSentenceStart) {
-                    sentencesBack++;
-                    target = i;
-                    if (sentencesBack >= 2) break;
-                }
-            }
-            playStep(target);
-        }
-
-        function togglePause() {
-            if (!("speechSynthesis" in window)) return;
-            if (!isSpeaking && playbackSteps.length > 0) { playStep(currentStepIndex); return; }
-            if (isPaused) {
-                isPaused = false;
-                updatePauseButton();
-                const step = playbackSteps[currentStepIndex];
-                if (step && step.type === "pause") playStep(currentStepIndex + 1);
-                else window.speechSynthesis.resume();
-            } else {
-                isPaused = true;
-                clearTimeout(pauseTimer);
-                window.speechSynthesis.pause();
-                updatePauseButton();
-            }
-        }
-
-        function updatePauseButton() {
-            document.getElementById("pauseBtn").innerText = isPaused ? "▶ Дальше" : "⏸ Пауза";
-        }
-
-        function cycleSpeed() {
-            speedIndex = (speedIndex + 1) % speeds.length;
-            currentRate = speeds[speedIndex];
-            document.getElementById("speedBtn").innerText = `⚡ ${currentRate.toFixed(2).replace(/\.00$/, ".0")}x`;
-            if (isSpeaking && !isPaused) playStep(currentStepIndex);
-        }
-
-        function stopSpeech() {
-            isSpeaking = false;
-            isPaused = false;
-            clearTimeout(pauseTimer);
-            updatePauseButton();
-            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-            highlightStep(null);
-        }
-    </script>
-</body>
-</html>
+  Каждую формулу словами ОБЯЗАТЕЛЬНО заключай в двойные угловые скобки <<...>>, а рядом при желании можешь указать символьную запись в двойных круглых скобках ((...))
