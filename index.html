@@ -398,7 +398,7 @@
             return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
         }
 
-        // Разбивает строку на токены: текст, формулы (<<...>>), между ними — паузы 400мс
+        // Текст до/после формулы — normalRate; сама формула <<...>> — formulaRate; между частями пауза 400мс
         function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
             if (/<<(.*?)>>/.test(text)) {
                 const parts = text.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
@@ -548,4 +548,430 @@
   * Например, m_0 -> "Эм маленькое, ноль снизу"
   * Все переменные озвучивай по-английски ("Ви", "Эс", "Ти", "Эм", "Эф", "Ар", "Эн").
 - ОБЯЗАТЕЛЬНЫЙ ФОРМАТ ЗАПИСИ КАЖДОЙ ФОРМУЛЫ:
-  Каждую формулу словами ОБЯЗАТЕЛЬНО заключай в двойные угловые скобки <<...>>, а рядом при желании можешь указать символьную запись в двойных круглых скобках ((...))
+  Каждую формулу словами ОБЯЗАТЕЛЬНО заключай в двойные угловые скобки <<...>>, а рядом при желании можешь указать символьную запись в двойных круглых скобках ((...)) только для экрана (не оставляй незакрытых скобок!).
+  Пример: <<И большое, прямая палочка наверху, кей маленькое снизу, равно Эм маленькое умножить на Ви маленькое в квадрате, разделить на два>> ((E_к = m * v^2 / 2)).
+- Если в задании нужно выбрать варианты ответа (item_type = "physics_question"): разбей пункты в sub_items, назови правильный вариант и формулу в <<...>>.
+- Если задание — текстовая задача (item_type = "physics_task"): оформи её по порядку в sub_items строго как "Дано", "Найти", "Решение", "Ответ". Пункт "Найти" ОБЯЗАТЕЛЕН — даже если в условии не указан явно, добавь его (можно "Найти: —").
+
+3) ЕСЛИ ЭТО ТЕСТ ПО ХИМИИ ИЛИ ТЕОРЕТИЧЕСКИЙ ВОПРОС (item_type = "question"):
+- Варианты ответов включай прямо в задание.
+- Если нужно выбрать вариант ответа: сначала читаешь задание, затем пауза, затем слово "Ответ" и ТОЛЬКО БУКВА ВАРИАНТА (A/B/C/D или А/Б/В/Г как в задании), без пояснений. Ответ оформи отдельным элементом sub_items с label "Ответ".
+- Если нужно решить задание — пишешь "Дано", "Найти", "Решение", "Ответ". Пункт "Найти" ОБЯЗАТЕЛЕН — даже если в условии не указан явно, добавь его (можно "Найти: —"). Решение должно быть СТРОГО по формулам; когда говоришь формулу, то говоришь её медленно.
+- ВСЕ ФОРМУЛЫ ТЫ ДОЛЖЕН ЧИТАТЬ ПО-АНГЛИЙСКИ: CH₄ — это "СИ Аш 4 снизу". Знак ≡ — знак тождества.
+- Если формулы в задании нет, а ты её используешь — озвучивай её чётко и полностью.
+
+ПРИМЕРЫ ЗАМЕНЫ СИМВОЛОВ:
+- "=" -> "равно"
+- "+" -> "плюс", "-" -> "минус"
+- "*" или "·" -> "умножить"
+- "/" -> "разделить на"
+- "x²" -> "икс в квадрате"
+- "см²" -> "квадратных сантиметров"
+- "∠ABC = 90°" -> "угол А Бэ Цэ равен девяноста градусам"`;
+
+                const parts = [{ text: promptText }];
+                currentImagesData.forEach(img => {
+                    parts.push({ inline_data: { mime_type: img.mimeType, data: img.base64 } });
+                });
+
+                const payload = {
+                    contents: [{ parts }],
+                    generationConfig: {
+                        response_mime_type: "application/json",
+                        response_schema: {
+                            type: "OBJECT",
+                            properties: {
+                                full_clean_text: { type: "STRING" },
+                                items: {
+                                    type: "ARRAY",
+                                    items: {
+                                        type: "OBJECT",
+                                        properties: {
+                                            item_title: { type: "STRING" },
+                                            task_prompt: { type: "STRING" },
+                                            item_type: {
+                                                type: "STRING",
+                                                enum: ["write_word", "choose_word", "physics_question", "physics_task", "question"]
+                                            },
+                                            sub_items: {
+                                                type: "ARRAY",
+                                                items: {
+                                                    type: "OBJECT",
+                                                    properties: {
+                                                        label: { type: "STRING" },
+                                                        content: { type: "STRING" }
+                                                    },
+                                                    required: ["label", "content"]
+                                                }
+                                            }
+                                        },
+                                        required: ["item_title", "task_prompt", "item_type", "sub_items"]
+                                    }
+                                }
+                            },
+                            required: ["items"]
+                        },
+                        temperature: 0.2
+                    }
+                };
+
+                const rawJson = await callGeminiWithFallback(apiKey, payload);
+                const firstBrace = rawJson.indexOf("{");
+                const lastBrace = rawJson.lastIndexOf("}");
+                const cleanJson = (firstBrace !== -1 && lastBrace !== -1) ? rawJson.slice(firstBrace, lastBrace + 1) : rawJson;
+                const parsed = JSON.parse(cleanJson);
+
+                if (!parsed.items || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+                    throw new Error("Не удалось распознать задания на изображении.");
+                }
+
+                buildUIAndQueue(parsed.items, parsed.full_clean_text || "");
+                document.getElementById("playerBar").style.display = "flex";
+                playStep(0);
+
+            } catch (err) {
+                alert("Ошибка: " + (err.message || "Неизвестный сбой"));
+            } finally {
+                btn.disabled = false;
+                loader.style.display = "none";
+            }
+        }
+
+        function spellWordToSteps(word, spanId, cardId) {
+            const cleanWord = word.replace(/[^a-zA-Zа-яА-ЯёЁ0-9'-]/g, "");
+            playbackSteps.push({ type: "speak", text: cleanWord, spanId, cardId, isSentenceStart: false, rateMultiplier: 0.9 });
+            playbackSteps.push({ type: "pause", fixedMs: 700, spanId, cardId });
+
+            const letters = cleanWord.split("");
+            letters.forEach((ch, lIdx) => {
+                if (ch === " " || ch === "-" || ch === "'") return;
+                playbackSteps.push({
+                    type: "speak",
+                    text: ch.toLowerCase(),
+                    spanId,
+                    cardId,
+                    isSentenceStart: false,
+                    rateMultiplier: 0.85,
+                    forceLang: hasLatin(ch) ? "en-US" : "ru-RU"
+                });
+                if (lIdx < letters.length - 1) {
+                    playbackSteps.push({ type: "pause", fixedMs: 700, spanId, cardId });
+                }
+            });
+        }
+
+        function addSentenceToSteps(sentText, spanId, cardId, mode) {
+            const withoutVisual = sentText.replace(/\(\(.*?\)\)/g, "").replace(/\(\(+|\)\)+/g, "").replace(/\s+/g, " ").trim();
+            if (!withoutVisual) return;
+
+            if (mode === "english_blank" && (/\[\[(.*?)\]\]/.test(withoutVisual) || /\{\{(.*?)\}\}/.test(withoutVisual))) {
+                const parts = withoutVisual.split(/(\[\[.*?\]\]|\{\{.*?\}\})/g).filter(p => p.trim().length > 0);
+                parts.forEach((part, idx) => {
+                    const isWrite = part.startsWith("[[") && part.endsWith("]]");
+                    const isChoose = part.startsWith("{{") && part.endsWith("}}");
+
+                    if (isWrite) {
+                        const word = part.slice(2, -2).trim();
+                        if (!word) return;
+                        playbackSteps.push({ type: "pause", fixedMs: 450, spanId, cardId });
+                        spellWordToSteps(word, spanId, cardId);
+                        playbackSteps.push({ type: "pause", fixedMs: 450, spanId, cardId });
+                    } else if (isChoose) {
+                        const word = part.slice(2, -2).trim();
+                        if (!word) return;
+                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                        playbackSteps.push({ type: "speak", text: word, spanId, cardId, isSentenceStart: idx === 0, rateMultiplier: 0.85 });
+                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                    } else {
+                        playbackSteps.push({ type: "speak", text: part.trim(), spanId, cardId, isSentenceStart: idx === 0, rateMultiplier: 1.0 });
+                    }
+                });
+            } else if (mode === "physics_answer") {
+                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 0.9, 0.65);
+            } else if (mode === "chemistry_answer") {
+                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 1.0, 0.75);
+            } else if (mode === "chemistry_task") {
+                // Задачи «Дано/Найти/Решение»: текст 0.9, формула 0.65, пауза 400мс между частями
+                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 0.9, 0.65);
+            } else {
+                const clean = cleanTextForPlainSpeech(withoutVisual);
+                playbackSteps.push({ type: "speak", text: clean, spanId, cardId, isSentenceStart: true, rateMultiplier: 1.0 });
+            }
+        }
+
+        function buildUIAndQueue(items, fullCleanText) {
+            const resultsDiv = document.getElementById("results");
+            resultsDiv.innerHTML = "";
+            playbackSteps = [];
+            let collectedEnglishSentences = [];
+
+            items.forEach((item, itemIdx) => {
+                const groupDiv = document.createElement("div");
+                groupDiv.className = "task-group";
+
+                const titleDiv = document.createElement("div");
+                titleDiv.className = "task-title";
+                titleDiv.innerText = item.item_title || `Задание ${itemIdx + 1}`;
+                groupDiv.appendChild(titleDiv);
+
+                const itemType = item.item_type || "question";
+
+                if (item.task_prompt) {
+                    const promptCardId = `card-prompt-${itemIdx}`;
+                    const promptCard = document.createElement("div");
+                    promptCard.className = "card";
+                    promptCard.id = promptCardId;
+
+                    const h3 = document.createElement("h3");
+                    h3.innerText = "Задание";
+                    promptCard.appendChild(h3);
+
+                    const pDiv = document.createElement("div");
+                    pDiv.className = "sentences-container";
+
+                    splitIntoSentences(item.task_prompt).forEach((pSent, pIdx) => {
+                        const spanId = `prompt-sent-${itemIdx}-${pIdx}`;
+                        const span = document.createElement("span");
+                        span.className = "sentence";
+                        span.id = spanId;
+                        span.innerHTML = formatHtmlForDisplay(pSent) + " ";
+                        const startStepIdx = playbackSteps.length;
+                        span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
+                        pDiv.appendChild(span);
+                        addSentenceToSteps(pSent, spanId, promptCardId, "normal");
+                    });
+
+                    promptCard.appendChild(pDiv);
+                    groupDiv.appendChild(promptCard);
+                    playbackSteps.push({ type: "pause", fixedMs: 2500, spanId: null, cardId: promptCardId });
+                }
+
+                let subItems = (item.sub_items || []).slice();
+
+                // Если это задача «Дано/Решение/Ответ», но нет пункта «Найти» — добавляем
+                const hasDano = subItems.some(s => (s.label || "").toLowerCase().includes("дано"));
+                const hasReshenie = subItems.some(s => (s.label || "").toLowerCase().includes("решение"));
+                const hasNayti = subItems.some(s => (s.label || "").toLowerCase().includes("найти"));
+                if (hasDano && hasReshenie && !hasNayti) {
+                    const insertIdx = subItems.findIndex(s => (s.label || "").toLowerCase().includes("решение"));
+                    subItems.splice(insertIdx, 0, { label: "Найти", content: "Найти: —" });
+                }
+
+                subItems.forEach((sub, subIdx) => {
+                    const cardId = `card-${itemIdx}-${subIdx}`;
+                    const cardDiv = document.createElement("div");
+                    cardDiv.className = "card";
+                    cardDiv.id = cardId;
+
+                    const h3 = document.createElement("h3");
+                    h3.innerText = sub.label || `Пункт ${subIdx + 1}`;
+                    cardDiv.appendChild(h3);
+
+                    const pDiv = document.createElement("div");
+                    pDiv.className = "sentences-container";
+
+                    const sentenceElements = [];
+                    splitIntoSentences(sub.content).forEach((sentText, sIdx) => {
+                        const spanId = `sent-${itemIdx}-${subIdx}-${sIdx}`;
+                        const span = document.createElement("span");
+                        span.className = "sentence";
+                        span.id = spanId;
+                        span.innerHTML = formatHtmlForDisplay(sentText) + " ";
+                        pDiv.appendChild(span);
+                        sentenceElements.push({ span, spanId, sentText, sIdx });
+                    });
+
+                    cardDiv.appendChild(pDiv);
+                    groupDiv.appendChild(cardDiv);
+
+                    const labelLower = (sub.label || "").toLowerCase();
+                    const isChemistryTaskLabel = labelLower.includes("дано") || labelLower.includes("решение") || labelLower.includes("найти") || labelLower.includes("ответ");
+                    const isEnglishBlank = itemType === "write_word" || itemType === "choose_word" || /\[\[(.*?)\]\]/.test(sub.content) || /\{\{(.*?)\}\}/.test(sub.content);
+                    const isPhysics = itemType === "physics_question" || itemType === "physics_task";
+                    const isChemistry = itemType === "question";
+
+                    sentenceElements.forEach(({ span, spanId, sentText, sIdx }) => {
+                        const startStepIdx = playbackSteps.length;
+                        span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
+
+                        if (isEnglishBlank) {
+                            addSentenceToSteps(sentText, spanId, cardId, "english_blank");
+                            collectedEnglishSentences.push(cleanTextForPlainSpeech(sentText));
+                        } else if (isPhysics) {
+                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
+                            addSentenceToSteps(textWithLabel, spanId, cardId, "physics_answer");
+                        } else if (isChemistry && isChemistryTaskLabel) {
+                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
+                            addSentenceToSteps(textWithLabel, spanId, cardId, "chemistry_task");
+                        } else if (isChemistry) {
+                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
+                            addSentenceToSteps(textWithLabel, spanId, cardId, "chemistry_answer");
+                        } else {
+                            const textWithLabel = sIdx === 0 ? `${sub.label}. ${sentText}` : sentText;
+                            addSentenceToSteps(textWithLabel, spanId, cardId, "normal");
+                        }
+                    });
+
+                    const nextSub = subItems[subIdx + 1];
+                    const nextIsAnswer = nextSub && ((nextSub.label || "").toLowerCase().includes("ответ") || (nextSub.label || "").toLowerCase().includes("answer"));
+                    if (subIdx < subItems.length - 1) {
+                        let pauseMs = 2500;
+                        if (itemType === "question" && isChemistryTaskLabel) pauseMs = 7000;
+                        else if (itemType === "question") pauseMs = nextIsAnswer ? 2000 : 3000;
+                        else if (itemType === "physics_task") pauseMs = 7000;
+                        playbackSteps.push({ type: "pause", fixedMs: pauseMs, spanId: null, cardId });
+                    }
+                });
+
+                resultsDiv.appendChild(groupDiv);
+                if (itemIdx < items.length - 1) {
+                    playbackSteps.push({ type: "pause", fixedMs: 4000, spanId: null, cardId: null });
+                }
+            });
+
+            const finalTextToRead = fullCleanText.trim() || (collectedEnglishSentences.length > 0 ? collectedEnglishSentences.join(" ") : "");
+            if (finalTextToRead) {
+                const fullCardId = "card-full-text";
+                const fullCard = document.createElement("div");
+                fullCard.className = "card full-text-card";
+                fullCard.id = fullCardId;
+
+                const h3 = document.createElement("h3");
+                h3.innerText = "📖 Полный текст с нормальной интонацией";
+                fullCard.appendChild(h3);
+
+                const pDiv = document.createElement("div");
+                pDiv.className = "sentences-container";
+                playbackSteps.push({ type: "pause", fixedMs: 5000, spanId: null, cardId: fullCardId });
+
+                splitIntoSentences(finalTextToRead).forEach((fSent, idx) => {
+                    const spanId = `full-sent-${idx}`;
+                    const span = document.createElement("span");
+                    span.className = "sentence";
+                    span.id = spanId;
+                    span.innerText = fSent + " ";
+                    const startStepIdx = playbackSteps.length;
+                    span.onclick = (e) => { e.preventDefault(); e.stopPropagation(); playStep(startStepIdx); };
+                    pDiv.appendChild(span);
+                    addSentenceToSteps(fSent, spanId, fullCardId, "normal");
+                });
+
+                fullCard.appendChild(pDiv);
+                resultsDiv.appendChild(fullCard);
+            }
+        }
+
+        function highlightStep(step) {
+            document.querySelectorAll(".sentence").forEach(el => el.classList.remove("active-sentence"));
+            document.querySelectorAll(".card").forEach(el => el.classList.remove("active-card"));
+            if (!step) return;
+            if (step.spanId) {
+                const spanEl = document.getElementById(step.spanId);
+                if (spanEl) {
+                    spanEl.classList.add("active-sentence");
+                    spanEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+            }
+            if (step.cardId) {
+                const cardEl = document.getElementById(step.cardId);
+                if (cardEl) cardEl.classList.add("active-card");
+            }
+        }
+
+        function playStep(index) {
+            if (!("speechSynthesis" in window)) {
+                alert("Ваш браузер не поддерживает голосовую озвучку.");
+                return;
+            }
+            clearTimeout(pauseTimer);
+            window.speechSynthesis.cancel();
+            isPaused = false;
+            updatePauseButton();
+
+            if (index < 0) index = 0;
+            if (index >= playbackSteps.length) {
+                isSpeaking = false;
+                highlightStep(null);
+                return;
+            }
+
+            currentStepIndex = index;
+            isSpeaking = true;
+            const step = playbackSteps[currentStepIndex];
+            highlightStep(step);
+
+            if (step.type === "pause") {
+                const delay = step.fixedMs !== undefined ? step.fixedMs : 400;
+                pauseTimer = setTimeout(() => {
+                    if (isSpeaking && !isPaused) playStep(currentStepIndex + 1);
+                }, delay);
+                return;
+            }
+
+            const utterance = new SpeechSynthesisUtterance(step.text);
+            const isEn = step.forceLang ? (step.forceLang === "en-US") : hasLatin(step.text);
+            utterance.lang = isEn ? "en-US" : "ru-RU";
+            const selectedVoice = getSelectedVoice(isEn);
+            if (selectedVoice) utterance.voice = selectedVoice;
+            utterance.pitch = getPitchVal();
+            const mult = step.rateMultiplier || 1.0;
+            utterance.rate = Math.max(0.45, Math.min(2.5, currentRate * mult));
+
+            utterance.onend = () => { if (isSpeaking && !isPaused) playStep(currentStepIndex + 1); };
+            utterance.onerror = () => {};
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function rewindTwo() {
+            if (playbackSteps.length === 0) return;
+            let sentencesBack = 0;
+            let target = currentStepIndex;
+            for (let i = currentStepIndex - 1; i >= 0; i--) {
+                if (playbackSteps[i].type === "speak" && playbackSteps[i].isSentenceStart) {
+                    sentencesBack++;
+                    target = i;
+                    if (sentencesBack >= 2) break;
+                }
+            }
+            playStep(target);
+        }
+
+        function togglePause() {
+            if (!("speechSynthesis" in window)) return;
+            if (!isSpeaking && playbackSteps.length > 0) { playStep(currentStepIndex); return; }
+            if (isPaused) {
+                isPaused = false;
+                updatePauseButton();
+                const step = playbackSteps[currentStepIndex];
+                if (step && step.type === "pause") playStep(currentStepIndex + 1);
+                else window.speechSynthesis.resume();
+            } else {
+                isPaused = true;
+                clearTimeout(pauseTimer);
+                window.speechSynthesis.pause();
+                updatePauseButton();
+            }
+        }
+
+        function updatePauseButton() {
+            document.getElementById("pauseBtn").innerText = isPaused ? "▶ Дальше" : "⏸ Пауза";
+        }
+
+        function cycleSpeed() {
+            speedIndex = (speedIndex + 1) % speeds.length;
+            currentRate = speeds[speedIndex];
+            document.getElementById("speedBtn").innerText = `⚡ ${currentRate.toFixed(2).replace(/\.00$/, ".0")}x`;
+            if (isSpeaking && !isPaused) playStep(currentStepIndex);
+        }
+
+        function stopSpeech() {
+            isSpeaking = false;
+            isPaused = false;
+            clearTimeout(pauseTimer);
+            updatePauseButton();
+            if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+            highlightStep(null);
+        }
+    </script>
+</body>
+</html>
