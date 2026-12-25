@@ -218,18 +218,28 @@
             input.type = input.type === "password" ? "text" : "password";
         }
 
+        // Надёжное открытие камеры: сначала getUserMedia, при неудаче — системная камера
         async function openCamera() {
+            const video = document.getElementById("cameraVideo");
             if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                 try {
+                    if (cameraStream) {
+                        cameraStream.getTracks().forEach(t => t.stop());
+                        cameraStream = null;
+                    }
                     cameraStream = await navigator.mediaDevices.getUserMedia({
                         video: { facingMode: { ideal: "environment" } },
                         audio: false
                     });
-                    const video = document.getElementById("cameraVideo");
                     video.srcObject = cameraStream;
                     document.getElementById("cameraContainer").style.display = "block";
+                    try { await video.play(); } catch (e) {}
                     return;
-                } catch (err) {}
+                } catch (err) {
+                    // Камера в браузере недоступна (нет HTTPS, нет разрешения и т.п.) — открываем системную камеру
+                    document.getElementById("nativeCameraInput").click();
+                    return;
+                }
             }
             document.getElementById("nativeCameraInput").click();
         }
@@ -246,7 +256,10 @@
 
         function capturePhoto() {
             const video = document.getElementById("cameraVideo");
-            if (!video.videoWidth) return;
+            if (!video.videoWidth) {
+                alert("Камера ещё не готова. Подождите секунду и попробуйте снова.");
+                return;
+            }
 
             const canvas = document.createElement("canvas");
             const MAX_SIZE = 1024;
@@ -398,7 +411,6 @@
             return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
         }
 
-        // Текст до/после формулы — normalRate; сама формула <<...>> — formulaRate; между частями пауза 400мс
         function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
             if (/<<(.*?)>>/.test(text)) {
                 const parts = text.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
@@ -691,7 +703,6 @@
             } else if (mode === "chemistry_answer") {
                 pushMixedFormulaSteps(withoutVisual, spanId, cardId, 1.0, 0.75);
             } else if (mode === "chemistry_task") {
-                // Задачи «Дано/Найти/Решение»: текст 0.9, формула 0.65, пауза 400мс между частями
                 pushMixedFormulaSteps(withoutVisual, spanId, cardId, 0.9, 0.65);
             } else {
                 const clean = cleanTextForPlainSpeech(withoutVisual);
@@ -748,7 +759,6 @@
 
                 let subItems = (item.sub_items || []).slice();
 
-                // Если это задача «Дано/Решение/Ответ», но нет пункта «Найти» — добавляем
                 const hasDano = subItems.some(s => (s.label || "").toLowerCase().includes("дано"));
                 const hasReshenie = subItems.some(s => (s.label || "").toLowerCase().includes("решение"));
                 const hasNayti = subItems.some(s => (s.label || "").toLowerCase().includes("найти"));
