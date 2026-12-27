@@ -408,7 +408,6 @@
             return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
         }
 
-        // Разбивает формулу на слова и вставляет паузу 700 мс между словами
         function pushFormulaWordsWithPauses(cleanText, spanId, cardId, rate) {
             const words = cleanText.split(/\s+/).filter(w => w.length > 0);
             words.forEach((w, i) => {
