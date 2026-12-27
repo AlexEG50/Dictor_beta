@@ -19,9 +19,6 @@
         .photo-actions { display: flex; gap: 8px; margin-bottom: 12px; }
         .photo-btn { flex: 1; background: #eff6ff; border: 2px solid #3b82f6; color: #1d4ed8; padding: 14px 10px; border-radius: 12px; font-weight: 600; font-size: 14px; cursor: pointer; }
         .photo-btn.secondary { background: #f8fafc; border-color: #94a3b8; color: #334155; }
-        .camera-container { display: none; margin-bottom: 12px; background: #0f172a; border-radius: 12px; overflow: hidden; position: relative; }
-        .camera-container video { width: 100%; max-height: 360px; object-fit: cover; display: block; }
-        .camera-controls { display: flex; gap: 8px; padding: 10px; background: #1e293b; }
         .preview-box { display: none; margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 12px; border: 1px solid #cbd5e1; }
         .preview-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
         .preview-item { position: relative; width: 90px; height: 90px; border-radius: 8px; overflow: hidden; border: 1px solid #cbd5e1; background: #fff; }
@@ -40,19 +37,19 @@
         .player-bar button.regen { background-color: #7c3aed; }
         .task-group { margin-bottom: 20px; }
         .task-title { font-size: 14px; font-weight: 700; text-transform: uppercase; color: #475569; margin: 0 0 8px 4px; letter-spacing: 0.5px; }
-        .card { background: white; padding: 14px 16px; border-radius: 12px; margin-bottom: 10px; border-left: 5px solid #cbd5e1; box-shadow: 0 2px 4px rgba(0,0,0,0.04); transition: all 0.2s ease; }
+        .card { background: white; padding: 14px 16px; border-radius: 12px; margin-bottom: 10px; border-left: 5px solid #cbd5e1; box-shadow: 0 2px 4px rgba(0,0,0,0.04); transition: all 0.2s ease; overflow-wrap: anywhere; }
         .card.active-card { border-left-color: #2563eb; background-color: #f8fafc; }
         .card.full-text-card { border-left-color: #10b981; background-color: #f0fdf4; }
         .card h3 { margin: 0 0 8px 0; font-size: 15px; color: #2563eb; text-transform: uppercase; }
         .card.full-text-card h3 { color: #059669; }
-        .sentences-container { line-height: 1.75; font-size: 16px; }
-        .sentence { cursor: pointer; padding: 2px 4px; border-radius: 5px; transition: background-color 0.15s; display: inline; }
+        .sentences-container { line-height: 1.75; font-size: 16px; overflow-wrap: anywhere; }
+        .sentence { cursor: pointer; padding: 2px 4px; border-radius: 5px; transition: background-color 0.15s; display: inline; overflow-wrap: anywhere; }
         .sentence:hover { background-color: #e2e8f0; }
         .sentence.active-sentence { background-color: #fde047; color: #0f172a; font-weight: 500; }
         .blank-write { background-color: #dbeafe; color: #1e40af; font-weight: 700; padding: 1px 6px; border-radius: 5px; border-bottom: 2px solid #2563eb; }
         .blank-choose { background-color: #fef3c7; color: #92400e; font-weight: 700; padding: 1px 6px; border-radius: 5px; border-bottom: 2px solid #d97706; }
-        .formula-speech-tag { color: #0f766e; font-weight: 600; }
-        .formula-visual { display: inline-block; background-color: #f1f5f9; color: #0f172a; font-family: "Courier New", Courier, monospace; font-weight: 700; padding: 2px 8px; border-radius: 6px; border: 1px solid #cbd5e1; margin: 0 3px; font-size: 15px; }
+        .formula-speech-tag { color: #0f766e; font-weight: 600; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+        .formula-visual { display: inline-block; background-color: #f1f5f9; color: #0f172a; font-family: "Courier New", Courier, monospace; font-weight: 700; padding: 2px 8px; border-radius: 6px; border: 1px solid #cbd5e1; margin: 2px 3px; font-size: 15px; max-width: 100%; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
         .loader { display: none; text-align: center; margin-top: 12px; color: #2563eb; font-weight: 500; font-size: 15px; }
         .hint { font-size: 13px; color: #64748b; margin-top: 8px; line-height: 1.4; }
         .hint a { color: #2563eb; text-decoration: none; font-weight: 500; }
@@ -92,13 +89,6 @@
         </div>
         <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" style="display: none;" onchange="handleFileInput(this)">
         <input type="file" id="galleryInput" accept="image/*" multiple style="display: none;" onchange="handleFileInput(this)">
-        <div class="camera-container" id="cameraContainer">
-            <video id="cameraVideo" autoplay playsinline muted></video>
-            <div class="camera-controls">
-                <button type="button" onclick="capturePhoto()" style="background-color: #10b981;">📷 Снять кадр</button>
-                <button type="button" onclick="closeCamera()" style="background-color: #dc2626; width: auto; padding: 0 16px;">✖ Закрыть</button>
-            </div>
-        </div>
         <div class="preview-box" id="previewBox">
             <div class="preview-status" id="previewStatus">✅ Фото готовы к решению</div>
             <div class="preview-list" id="previewList"></div>
@@ -139,7 +129,6 @@
         let availableVoices = [];
 
         let currentImagesData = [];
-        let cameraStream = null;
 
         window.onload = () => {
             document.getElementById("apiKey").value = "";
@@ -204,7 +193,7 @@
                 return;
             }
             window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance("Е большое, прямая палочка наверху, кэ маленькое снизу, равно Эм маленькое умножить на Вэ маленькое в квадрате, разделить на два, ноль целых двадцать пять сотых джоуля.");
+            const u = new SpeechSynthesisUtterance("Две целых двадцать пять сотых. Ноль целых двадцать пять сотых.");
             u.lang = "ru-RU";
             const v = getSelectedVoice(false);
             if (v) u.voice = v;
@@ -218,86 +207,11 @@
             input.type = input.type === "password" ? "text" : "password";
         }
 
-        // ===== КАМЕРА =====
-        async function openCamera() {
-            const video = document.getElementById("cameraVideo");
-            const container = document.getElementById("cameraContainer");
-            const nativeInput = document.getElementById("nativeCameraInput");
-
-            // 1) Пробуем открыть камеру в браузере (нужен HTTPS или localhost)
-            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                try {
-                    if (cameraStream) {
-                        cameraStream.getTracks().forEach(t => t.stop());
-                        cameraStream = null;
-                    }
-                    cameraStream = await navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: { ideal: "environment" } },
-                        audio: false
-                    });
-                    video.srcObject = cameraStream;
-                    container.style.display = "block";
-                    try {
-                        await video.play();
-                    } catch (e) {
-                        console.warn("video.play() failed:", e);
-                    }
-                    return;
-                } catch (err) {
-                    console.warn("getUserMedia failed, fallback to native camera:", err);
-                }
-            }
-
-            // 2) Фолбэк — системная камера
-            try {
-                nativeInput.click();
-            } catch (e) {
-                alert("Не удалось открыть камеру. Разрешите доступ к камере в настройках браузера или откройте сайт по HTTPS.");
-            }
-        }
-
-        function closeCamera() {
-            if (cameraStream) {
-                cameraStream.getTracks().forEach(track => track.stop());
-                cameraStream = null;
-            }
-            const video = document.getElementById("cameraVideo");
-            video.srcObject = null;
-            document.getElementById("cameraContainer").style.display = "none";
-        }
-
-        function capturePhoto() {
-            const video = document.getElementById("cameraVideo");
-            if (!video.videoWidth || !video.videoHeight) {
-                alert("Камера ещё не готова. Подождите секунду и попробуйте снова.");
-                return;
-            }
-
-            const canvas = document.createElement("canvas");
-            const MAX_SIZE = 1024;
-            let width = video.videoWidth;
-            let height = video.videoHeight;
-
-            if (width > MAX_SIZE || height > MAX_SIZE) {
-                if (width > height) {
-                    height = Math.round((height * MAX_SIZE) / width);
-                    width = MAX_SIZE;
-                } else {
-                    width = Math.round((width * MAX_SIZE) / height);
-                    height = MAX_SIZE;
-                }
-            }
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(video, 0, 0, width, height);
-
-            const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-            addImage(dataUrl, "Снимок с камеры");
+        function openCamera() {
+            document.getElementById("nativeCameraInput").click();
         }
 
         function triggerGallery() {
-            closeCamera();
             document.getElementById("galleryInput").click();
         }
 
@@ -381,9 +295,11 @@
 
         function splitIntoSentences(text) {
             if (!text) return [];
-            const protectedText = text.replace(/(\d)\.(\d)/g, "$1,$2");
+            const DOT_PLACEHOLDER = "§DOT§";
+            const protectedText = text.replace(/(\d)\.(\d)/g, "$1" + DOT_PLACEHOLDER + "$2");
             const raw = protectedText.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
-            return raw ? raw.map(s => s.trim()).filter(s => s.length > 0) : [protectedText.trim()];
+            const result = raw ? raw.map(s => s.trim()).filter(s => s.length > 0) : [protectedText.trim()];
+            return result.map(s => s.split(DOT_PLACEHOLDER).join("."));
         }
 
         function hasLatin(str) {
@@ -392,18 +308,84 @@
 
         function formatHtmlForDisplay(text) {
             const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-            return escaped
+            let out = escaped
                 .replace(/\[\[(.*?)\]\]/g, '<span class="blank-write">$1</span>')
-                .replace(/\{\{(.*?)\}\}/g, '<span class="blank-choose">$1</span>')
-                .replace(/&lt;&lt;(.*?)&gt;&gt;/g, '<span class="formula-speech-tag">$1</span>')
-                .replace(/\(\((.*?)\)\)/g, '<span class="formula-visual">$1</span>')
-                .replace(/\(\(+|\)\)+/g, "");
+                .replace(/\{\{(.*?)\}\}/g, '<span class="blank-choose">$1</span>');
+
+            out = out.replace(/\(\((.*?)\)\)/g, '<span class="formula-visual">$1</span>');
+
+            out = out.replace(/&lt;&lt;(.*?)&gt;&gt;/g, (match, speech) => {
+                return '<span class="formula-speech-tag">' + speech + '</span>';
+            });
+
+            out = out.replace(/\(\(+|\)\)+/g, "");
+            return out;
+        }
+
+        function decimalToWords(numStr) {
+            const [intPartRaw, fracPartRaw] = numStr.split(/[.,]/);
+            if (fracPartRaw === undefined) return numStr;
+            const intPart = parseInt(intPartRaw, 10);
+            const fracPart = fracPartRaw.padEnd(2, "0");
+
+            const ones = ["ноль","один","два","три","четыре","пять","шесть","семь","восемь","девять"];
+            const teens = ["десять","одиннадцать","двенадцать","тринадцать","четырнадцать","пятнадцать","шестнадцать","семнадцать","восемнадцать","девятнадцать"];
+            const tens = ["","","двадцать","тридцать","сорок","пятьдесят","шестьдесят","семьдесят","восемьдесят","девяносто"];
+            const hundreds = ["","сто","двести","триста","четыреста","пятьсот","шестьсот","семьсот","восемьсот","девятьсот"];
+
+            function intToWords(n) {
+                if (n === 0) return "ноль";
+                let res = [];
+                if (n >= 100) { res.push(hundreds[Math.floor(n / 100)]); n %= 100; }
+                if (n >= 20) { res.push(tens[Math.floor(n / 10)]); n %= 10; }
+                if (n >= 10 && n < 20) { res.push(teens[n - 10]); n = 0; }
+                if (n > 0) res.push(ones[n]);
+                return res.join(" ");
+            }
+
+            function fracToWords(frac) {
+                const f = frac.replace(/0+$/, "");
+                if (!f) return "ноль";
+                const len = f.length;
+                const val = parseInt(f, 10);
+                let word;
+                if (val >= 10 && val < 20) word = teens[val - 10];
+                else {
+                    const parts = [];
+                    if (val >= 20) { parts.push(tens[Math.floor(val / 10)]); }
+                    if (val % 10 > 0) parts.push(ones[val % 10]);
+                    word = parts.join(" ");
+                }
+                let suffix = "десятых";
+                if (len === 2) suffix = (val % 10 === 1 && val !== 11) ? "десятая" : "десятых";
+                else if (len === 3) suffix = "сотых";
+                else if (len === 1) suffix = (val === 1) ? "десятая" : "десятых";
+                return word + " " + suffix;
+            }
+
+            let intWords = intToWords(intPart);
+            if (intPart === 1) intWords = "одна";
+            else if (intPart % 10 === 1 && intPart % 100 !== 11) intWords = intWords.replace(/один$/, "одна");
+            const wholeWord = (intPart % 10 === 1 && intPart % 100 !== 11) ? "целая" : "целых";
+            return intWords + " " + wholeWord + " " + fracToWords(fracPartRaw);
+        }
+
+        function normalizeDecimalsForSpeech(text) {
+            return text.replace(/\d+[.,]\d+/g, (m) => decimalToWords(m));
         }
 
         function cleanTextForPlainSpeech(text) {
-            return text
-                .replace(/\(\(.*?\)\)/g, "")
-                .replace(/<<(.*?)>>/g, "$1")
+            let t = text;
+
+            if (/<<(.*?)>>/.test(t)) {
+                t = t.replace(/\(\(.*?\)\)/g, "");
+                t = t.replace(/<<(.*?)>>/g, "$1");
+            } else {
+                t = t.replace(/\(\((.*?)\)\)/g, "$1");
+                t = t.replace(/<<(.*?)>>/g, "$1");
+            }
+
+            t = t
                 .replace(/\[\[(.*?)\]\]/g, "$1")
                 .replace(/\{\{(.*?)\}\}/g, "$1")
                 .replace(/\(\(+|\)\)+/g, "")
@@ -413,6 +395,9 @@
                 .replace(/^\s*\)/g, "")
                 .replace(/\s+/g, " ")
                 .trim();
+
+            t = normalizeDecimalsForSpeech(t);
+            return t;
         }
 
         function isFormulaPhrase(str) {
@@ -421,6 +406,24 @@
 
         function looksLikeFormula(str) {
             return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
+        }
+
+        // Разбивает формулу на слова и вставляет паузу 700 мс между словами
+        function pushFormulaWordsWithPauses(cleanText, spanId, cardId, rate) {
+            const words = cleanText.split(/\s+/).filter(w => w.length > 0);
+            words.forEach((w, i) => {
+                playbackSteps.push({
+                    type: "speak",
+                    text: w,
+                    spanId,
+                    cardId,
+                    isSentenceStart: i === 0,
+                    rateMultiplier: rate
+                });
+                if (i < words.length - 1) {
+                    playbackSteps.push({ type: "pause", fixedMs: 700, spanId, cardId });
+                }
+            });
         }
 
         function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
@@ -433,26 +436,34 @@
                     if (idx > 0) {
                         playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
                     }
-                    playbackSteps.push({
-                        type: "speak",
-                        text: cleanPart,
-                        spanId,
-                        cardId,
-                        isSentenceStart: idx === 0,
-                        rateMultiplier: isFormulaTag ? formulaRate : normalRate
-                    });
+                    if (isFormulaTag) {
+                        pushFormulaWordsWithPauses(cleanPart, spanId, cardId, formulaRate);
+                    } else {
+                        playbackSteps.push({
+                            type: "speak",
+                            text: cleanPart,
+                            spanId,
+                            cardId,
+                            isSentenceStart: idx === 0,
+                            rateMultiplier: normalRate
+                        });
+                    }
                 });
             } else {
                 const clean = cleanTextForPlainSpeech(text);
                 const isFormula = isFormulaPhrase(clean) || looksLikeFormula(clean);
-                playbackSteps.push({
-                    type: "speak",
-                    text: clean,
-                    spanId,
-                    cardId,
-                    isSentenceStart: true,
-                    rateMultiplier: isFormula ? formulaRate : normalRate
-                });
+                if (isFormula) {
+                    pushFormulaWordsWithPauses(clean, spanId, cardId, formulaRate);
+                } else {
+                    playbackSteps.push({
+                        type: "speak",
+                        text: clean,
+                        spanId,
+                        cardId,
+                        isSentenceStart: true,
+                        rateMultiplier: normalRate
+                    });
+                }
             }
         }
 
@@ -524,7 +535,6 @@
             btn.disabled = true;
             loader.style.display = "block";
             stopSpeech();
-            closeCamera();
 
             try {
                 const promptText = `Ты — диктор. Твоя задача — озвучить все задания или вопросы с изображения и решить их.
@@ -535,13 +545,13 @@
 Заменяй все символы и формулы на слова, не используй LaTeX.
 ВАЖНО ПРО ДЕСЯТИЧНЫЕ ДРОБИ И ЕДИНИЦЫ ИЗМЕРЕНИЯ:
 - Все десятичные дроби (особенно начинающиеся на ноль, например 0,25 или 0.5) ВСЕГДА пиши полными словами с нулём: "ноль целых двадцать пять сотых", "ноль целых пять десятых", чтобы диктор никогда не терял ноль!
+- Целую часть дроби НИКОГДА не теряй: "2.25" — это "две целых двадцать пять сотых", а не "ноль целых двадцать пять сотых".
 - В блоках "Дано", при подстановке чисел и в итоговом "Ответе" ВСЕГДА указывай единицы измерения (килограмм, моль, метров в секунду, джоулей, паскалей, ньютонов и т.д.).
 - НИКАКИХ служебных пометок вроде "(пауза 5 сек)", "(pause)" в тексте. Паузы задаются только структурой.
 
-АНГЛИЙСКИЕ ОБОЗНАЧЕНИЯ ПЕРЕМЕННЫХ:
-- Все латинские буквы-переменные читаются по-английски: n — "эн", v — "ви", m — "эм", E — "и", V — "ви" (большое), S — "эс", T — "ти", F — "эф", p — "пи", R — "ар", C — "си", H — "эйч", O — "оу", N — "эн", k — "кей", x — "экс", y — "уай", z — "зет".
-- НЕ используй русские фонетические имена вроде "ню", "вэ", "тэ", "эф" для латинских букв — только английские ("эн", "ви", "ти", "эф").
-- Пример: n — "эн", v — "ви", m — "эм".
+ОБОЗНАЧЕНИЯ ЛАТИНСКИХ БУКВ (читаются по-русски):
+- n — "эн", v — "вэ", m — "эм", E — "е", V — "вэ" (большое), S — "эс", T — "тэ", F — "эф", p — "пэ", R — "эр", C — "цэ", H — "аш", O — "о", N — "эн", k — "ка", x — "икс", y — "игрек", z — "зэт".
+- Пример: n — "эн", v — "вэ", m — "эм", P — "пэ", T — "тэ".
 
 ВАРИАНТЫ ОТВЕТОВ:
 - Если в задании есть варианты ответа (A/B/C/D или А/Б/В/Г), ВКЛЮЧАЙ их прямо в текст задания (в task_prompt или sub_items).
@@ -550,9 +560,9 @@
 ДИКТОВКА ЗАПИСИ ФОРМУЛ (ОЧЕНЬ ВАЖНО):
 - Система должна говорить так, как нужно ПИСАТЬ формулу. Например: "Напишем формулу Аш два снизу О".
 - Индексы читаются как "... снизу": CH₄ — "СИ Аш 4 снизу" (буквы — по-английски, индекс — "снизу").
-- Скобки читаются словами: V(CH₄) — "Ви большое, открыть скобки, СИ большое, АШ большое 4 снизу, закрыть скобки".
+- Скобки читаются словами: V(CH₄) — "Вэ большое, открыть скобки, СИ большое, АШ большое 4 снизу, закрыть скобки".
 - Если формулы в задании нет, а ИИ её использует — озвучивай её чётко и полностью, без сокращений.
-- Каждую формулу словами заключай в двойные угловые скобки <<...>>, чтобы диктор прочитал её медленно. Рядом можно указать символьную запись в ((...)) только для экрана.
+- ОБЯЗАТЕЛЬНО для КАЖДОЙ формулы указывай ОБА варианта: словесную озвучку в <<...>> И символьную запись в ((...)). Если символьную запись указать невозможно — всё равно заключи словесную в <<...>> И продублируй её в ((...)).
 - Никаких "лишних" знаков вроде ")." в конце фраз.
 
 СТРУКТУРА ОТВЕТА ПО ПРЕДМЕТАМ:
@@ -567,13 +577,13 @@
 2) ЕСЛИ ЭТО ТЕСТ ИЛИ ЗАДАЧА ПО ФИЗИКЕ:
 - РЕШАЙ СТРОГО ПО ФОРМУЛАМ И МАКСИМАЛЬНО ПОДРОБНО ПО ШАГАМ: даже если задача решается в 1-2 действия, распиши цепочку формул (1. Исходная формула, 2. Вспомогательная формула при наличии, 3. Выраженная рабочая формула, 4. Подстановка чисел с единицами измерения, 5. Расчёт и ответ с единицами измерения). Минимум словесных рассуждений!
 - ОЧЕНЬ ВАЖНО — ДИКТОВКА ПЕРЕМЕННЫХ КАК НА ДИКТАНТЕ: каждую букву, регистр, черту сверху и индекс расшифровывай словами так, как диктуют вслух:
-  * Например, E_к -> "И большое, прямая палочка наверху, кей маленькое снизу"
-  * Например, v с чертой -> "Ви маленькое, прямая палочка наверху"
+  * Например, E_к -> "Е большое, прямая палочка наверху, ка маленькое снизу"
+  * Например, v с чертой -> "Вэ маленькое, прямая палочка наверху"
   * Например, m_0 -> "Эм маленькое, ноль снизу"
-  * Все переменные озвучивай по-английски ("Ви", "Эс", "Ти", "Эм", "Эф", "Ар", "Эн").
-- ОБЯЗАТЕЛЬНЫЙ ФОРМАТ ЗАПИСИ КАЖДОЙ ФОРМУЛЫ:
-  Каждую формулу словами ОБЯЗАТЕЛЬНО заключай в двойные угловые скобки <<...>>, а рядом при желании можешь указать символьную запись в двойных круглых скобках ((...)) только для экрана (не оставляй незакрытых скобок!).
-  Пример: <<И большое, прямая палочка наверху, кей маленькое снизу, равно Эм маленькое умножить на Ви маленькое в квадрате, разделить на два>> ((E_к = m * v^2 / 2)).
+  * Все переменные озвучивай по-русски ("Вэ", "Эс", "Тэ", "Эм", "Эф", "Эр", "Эн").
+- КАЖДАЯ формула ОБЯЗАТЕЛЬНО оформляется парой: <<словесная озвучка>> ((символьная запись)).
+  Пример: <<Е большое, прямая палочка наверху, ка маленькое снизу, равно Эм маленькое умножить на Вэ маленькое в квадрате, разделить на два>> ((E_к = m * v^2 / 2)).
+  Если символьная запись невозможна — продублируй словесную в ((...)).
 - Если в задании нужно выбрать варианты ответа (item_type = "physics_question"): разбей пункты в sub_items, назови правильный вариант и формулу в <<...>>.
 - Если задание — текстовая задача (item_type = "physics_task"): оформи её по порядку в sub_items строго как "Дано", "Найти", "Решение", "Ответ". Пункт "Найти" ОБЯЗАТЕЛЕН — даже если в условии не указан явно, добавь его (можно "Найти: —").
 
@@ -581,7 +591,7 @@
 - Варианты ответов включай прямо в задание.
 - Если нужно выбрать вариант ответа: сначала читаешь задание, затем пауза, затем слово "Ответ" и ТОЛЬКО БУКВА ВАРИАНТА (A/B/C/D или А/Б/В/Г как в задании), без пояснений. Ответ оформи отдельным элементом sub_items с label "Ответ".
 - Если нужно решить задание — пишешь "Дано", "Найти", "Решение", "Ответ". Пункт "Найти" ОБЯЗАТЕЛЕН — даже если в условии не указан явно, добавь его (можно "Найти: —"). Решение должно быть СТРОГО по формулам; когда говоришь формулу, то говоришь её медленно.
-- ВСЕ ФОРМУЛЫ ТЫ ДОЛЖЕН ЧИТАТЬ ПО-АНГЛИЙСКИ: CH₄ — это "СИ Аш 4 снизу". Знак ≡ — знак тождества.
+- ВСЕ ФОРМУЛЫ ТЫ ДОЛЖЕН ЧИТАТЬ ПО-РУССКИ: CH₄ — это "СИ Аш 4 снизу". Знак ≡ — знак тождества.
 - Если формулы в задании нет, а ты её используешь — озвучивай её чётко и полностью.
 
 ПРИМЕРЫ ЗАМЕНЫ СИМВОЛОВ:
@@ -685,11 +695,11 @@
         }
 
         function addSentenceToSteps(sentText, spanId, cardId, mode) {
-            const withoutVisual = sentText.replace(/\(\(.*?\)\)/g, "").replace(/\(\(+|\)\)+/g, "").replace(/\s+/g, " ").trim();
-            if (!withoutVisual) return;
+            const cleaned = sentText.replace(/\(\(+|\)\)+/g, "").replace(/\s+/g, " ").trim();
+            if (!cleaned) return;
 
-            if (mode === "english_blank" && (/\[\[(.*?)\]\]/.test(withoutVisual) || /\{\{(.*?)\}\}/.test(withoutVisual))) {
-                const parts = withoutVisual.split(/(\[\[.*?\]\]|\{\{.*?\}\})/g).filter(p => p.trim().length > 0);
+            if (mode === "english_blank" && (/\[\[(.*?)\]\]/.test(cleaned) || /\{\{(.*?)\}\}/.test(cleaned))) {
+                const parts = cleaned.split(/(\[\[.*?\]\]|\{\{.*?\}\})/g).filter(p => p.trim().length > 0);
                 parts.forEach((part, idx) => {
                     const isWrite = part.startsWith("[[") && part.endsWith("]]");
                     const isChoose = part.startsWith("{{") && part.endsWith("}}");
@@ -711,13 +721,13 @@
                     }
                 });
             } else if (mode === "physics_answer") {
-                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 0.9, 0.65);
+                pushMixedFormulaSteps(cleaned, spanId, cardId, 0.9, 0.75);
             } else if (mode === "chemistry_answer") {
-                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 1.0, 0.75);
+                pushMixedFormulaSteps(cleaned, spanId, cardId, 1.0, 0.75);
             } else if (mode === "chemistry_task") {
-                pushMixedFormulaSteps(withoutVisual, spanId, cardId, 0.9, 0.65);
+                pushMixedFormulaSteps(cleaned, spanId, cardId, 0.9, 0.75);
             } else {
-                const clean = cleanTextForPlainSpeech(withoutVisual);
+                const clean = cleanTextForPlainSpeech(cleaned);
                 playbackSteps.push({ type: "speak", text: clean, spanId, cardId, isSentenceStart: true, rateMultiplier: 1.0 });
             }
         }
