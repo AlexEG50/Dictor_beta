@@ -117,9 +117,9 @@
             "gemini-3.5-flash-lite"
         ];
 
-        const FORMULA_PAUSE_MS = 320;
+        const FORMULA_PAUSE_MS = 300;
         const FORMULA_REPEAT_PAUSE_MS = 150;
-        const FORMULA_RATE = 0.75;
+        const FORMULA_RATE = 0.77;
 
         const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
         let speedIndex = 2;
@@ -378,7 +378,6 @@
             return text.replace(/\d+[.,]\d+/g, (m) => decimalToWords(m));
         }
 
-        // Если есть <<...>> — читаем ТОЛЬКО его; ((...)) удаляем полностью (они только для экрана).
         function cleanTextForPlainSpeech(text) {
             let t = text;
 
@@ -412,7 +411,6 @@
             return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
         }
 
-        // Формула: слова с паузой FORMULA_PAUSE_MS; при повторе (после обычного текста) — FORMULA_REPEAT_PAUSE_MS
         function pushFormulaWordsWithPauses(cleanText, spanId, cardId, rate, pauseMs) {
             const words = cleanText.split(/\s+/).filter(w => w.length > 0);
             words.forEach((w, i) => {
@@ -430,6 +428,12 @@
             });
         }
 
+        // Формула читается дважды: сначала медленно, потом нормально
+        function pushFormulaTwice(cleanText, spanId, cardId) {
+            pushFormulaWordsWithPauses(cleanText, spanId, cardId, FORMULA_RATE, FORMULA_PAUSE_MS);
+            pushFormulaWordsWithPauses(cleanText, spanId, cardId, 1.0, FORMULA_REPEAT_PAUSE_MS);
+        }
+
         function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
             if (/<<(.*?)>>/.test(text)) {
                 const parts = text.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
@@ -441,7 +445,7 @@
                         playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
                     }
                     if (isFormulaTag) {
-                        pushFormulaWordsWithPauses(cleanPart, spanId, cardId, formulaRate, FORMULA_PAUSE_MS);
+                        pushFormulaTwice(cleanPart, spanId, cardId);
                     } else {
                         playbackSteps.push({
                             type: "speak",
@@ -457,7 +461,7 @@
                 const clean = cleanTextForPlainSpeech(text);
                 const isFormula = isFormulaPhrase(clean) || looksLikeFormula(clean);
                 if (isFormula) {
-                    pushFormulaWordsWithPauses(clean, spanId, cardId, formulaRate, FORMULA_PAUSE_MS);
+                    pushFormulaTwice(clean, spanId, cardId);
                 } else {
                     playbackSteps.push({
                         type: "speak",
