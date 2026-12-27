@@ -118,7 +118,6 @@
         ];
 
         const FORMULA_PAUSE_MS = 300;
-        const FORMULA_REPEAT_PAUSE_MS = 150;
         const FORMULA_RATE = 0.77;
 
         const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -420,14 +419,13 @@
             });
         }
 
-        // Формула: медленно (FORMULA_RATE), затем быстро (1.0). Ровно два раза.
-        function pushFormulaTwice(cleanText, spanId, cardId) {
+        // Формула читается ОДИН раз — медленно (FORMULA_RATE), пауза между словами FORMULA_PAUSE_MS.
+        function pushFormulaOnce(cleanText, spanId, cardId) {
             pushFormulaWordsWithPauses(cleanText, spanId, cardId, FORMULA_RATE, FORMULA_PAUSE_MS);
-            pushFormulaWordsWithPauses(cleanText, spanId, cardId, 1.0, FORMULA_REPEAT_PAUSE_MS);
         }
 
         // Обычный текст читается normalRate. Формулой считается ТОЛЬКО <<...>> или ((...)).
-        // ((...)) в обычных частях НЕ читаются (удаляются), чтобы не было третьего прохода.
+        // ((...)) в обычных частях НЕ читаются (удаляются), чтобы не было лишних проходов.
         function pushMixedFormulaSteps(text, spanId, cardId, normalRate) {
             // Есть <<...>> — режем по ним
             if (/<<(.*?)>>/.test(text)) {
@@ -438,10 +436,9 @@
                         const cleanFormula = cleanTextForPlainSpeech(part);
                         if (cleanFormula) {
                             if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
-                            pushFormulaTwice(cleanFormula, spanId, cardId);
+                            pushFormulaOnce(cleanFormula, spanId, cardId);
                         }
                     } else {
-                        // Обычная часть: убираем ((...)) и <<...>> полностью, чтобы не читались повторно
                         const cleanText = cleanTextForPlainSpeech(part)
                             .replace(/\(\(.*?\)\)/g, "")
                             .replace(/<<.*?>>/g, "")
@@ -463,7 +460,7 @@
                 return;
             }
 
-            // Нет <<...>>, но есть ((...)) — читаем их дважды, остальное normalRate
+            // Нет <<...>>, но есть ((...)) — читаем их один раз (медленно), остальное normalRate
             if (/\(\(.*?\)\)/.test(text)) {
                 const parts = text.split(/(\(\(.*?\)\))/g).filter(p => p.trim().length > 0);
                 parts.forEach((part, idx) => {
@@ -472,7 +469,7 @@
                         const cleanFormula = cleanTextForPlainSpeech(part);
                         if (cleanFormula) {
                             if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
-                            pushFormulaTwice(cleanFormula, spanId, cardId);
+                            pushFormulaOnce(cleanFormula, spanId, cardId);
                         }
                     } else {
                         const cleanText = cleanTextForPlainSpeech(part)
