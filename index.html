@@ -403,14 +403,6 @@
             return t;
         }
 
-        function isFormulaPhrase(str) {
-            return /(равно|плюс|минус|умножить|разделить|в квадрате|в кубе|корень|дробь|градус)/i.test(str);
-        }
-
-        function looksLikeFormula(str) {
-            return /[A-Za-zА-Яа-я]\s*[\(\)\d]|[=+\-*/^]|<<.*?>>/.test(str);
-        }
-
         function pushFormulaWordsWithPauses(cleanText, spanId, cardId, rate, pauseMs) {
             const words = cleanText.split(/\s+/).filter(w => w.length > 0);
             words.forEach((w, i) => {
@@ -428,50 +420,93 @@
             });
         }
 
-        // Формула читается дважды: сначала медленно, потом нормально
+        // Формула: медленно (FORMULA_RATE), затем быстро (1.0). Ровно два раза.
         function pushFormulaTwice(cleanText, spanId, cardId) {
             pushFormulaWordsWithPauses(cleanText, spanId, cardId, FORMULA_RATE, FORMULA_PAUSE_MS);
             pushFormulaWordsWithPauses(cleanText, spanId, cardId, 1.0, FORMULA_REPEAT_PAUSE_MS);
         }
 
-        function pushMixedFormulaSteps(text, spanId, cardId, normalRate, formulaRate) {
+        // Обычный текст читается normalRate. Формулой считается ТОЛЬКО <<...>> или ((...)).
+        // ((...)) в обычных частях НЕ читаются (удаляются), чтобы не было третьего прохода.
+        function pushMixedFormulaSteps(text, spanId, cardId, normalRate) {
+            // Есть <<...>> — режем по ним
             if (/<<(.*?)>>/.test(text)) {
                 const parts = text.split(/(<<.*?>>)/g).filter(p => p.trim().length > 0);
                 parts.forEach((part, idx) => {
                     const isFormulaTag = part.startsWith("<<") && part.endsWith(">>");
-                    const cleanPart = cleanTextForPlainSpeech(part);
-                    if (!cleanPart) return;
-                    if (idx > 0) {
-                        playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
-                    }
                     if (isFormulaTag) {
-                        pushFormulaTwice(cleanPart, spanId, cardId);
+                        const cleanFormula = cleanTextForPlainSpeech(part);
+                        if (cleanFormula) {
+                            if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                            pushFormulaTwice(cleanFormula, spanId, cardId);
+                        }
                     } else {
-                        playbackSteps.push({
-                            type: "speak",
-                            text: cleanPart,
-                            spanId,
-                            cardId,
-                            isSentenceStart: idx === 0,
-                            rateMultiplier: normalRate
-                        });
+                        // Обычная часть: убираем ((...)) и <<...>> полностью, чтобы не читались повторно
+                        const cleanText = cleanTextForPlainSpeech(part)
+                            .replace(/\(\(.*?\)\)/g, "")
+                            .replace(/<<.*?>>/g, "")
+                            .replace(/\s+/g, " ")
+                            .trim();
+                        if (cleanText) {
+                            if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                            playbackSteps.push({
+                                type: "speak",
+                                text: cleanText,
+                                spanId,
+                                cardId,
+                                isSentenceStart: idx === 0,
+                                rateMultiplier: normalRate
+                            });
+                        }
                     }
                 });
-            } else {
-                const clean = cleanTextForPlainSpeech(text);
-                const isFormula = isFormulaPhrase(clean) || looksLikeFormula(clean);
-                if (isFormula) {
-                    pushFormulaTwice(clean, spanId, cardId);
-                } else {
-                    playbackSteps.push({
-                        type: "speak",
-                        text: clean,
-                        spanId,
-                        cardId,
-                        isSentenceStart: true,
-                        rateMultiplier: normalRate
-                    });
-                }
+                return;
+            }
+
+            // Нет <<...>>, но есть ((...)) — читаем их дважды, остальное normalRate
+            if (/\(\(.*?\)\)/.test(text)) {
+                const parts = text.split(/(\(\(.*?\)\))/g).filter(p => p.trim().length > 0);
+                parts.forEach((part, idx) => {
+                    const isVisualFormula = part.startsWith("((") && part.endsWith("))");
+                    if (isVisualFormula) {
+                        const cleanFormula = cleanTextForPlainSpeech(part);
+                        if (cleanFormula) {
+                            if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                            pushFormulaTwice(cleanFormula, spanId, cardId);
+                        }
+                    } else {
+                        const cleanText = cleanTextForPlainSpeech(part)
+                            .replace(/\(\(.*?\)\)/g, "")
+                            .replace(/<<.*?>>/g, "")
+                            .replace(/\s+/g, " ")
+                            .trim();
+                        if (cleanText) {
+                            if (idx > 0) playbackSteps.push({ type: "pause", fixedMs: 400, spanId, cardId });
+                            playbackSteps.push({
+                                type: "speak",
+                                text: cleanText,
+                                spanId,
+                                cardId,
+                                isSentenceStart: idx === 0,
+                                rateMultiplier: normalRate
+                            });
+                        }
+                    }
+                });
+                return;
+            }
+
+            // Обычный текст — без формулы
+            const clean = cleanTextForPlainSpeech(text);
+            if (clean) {
+                playbackSteps.push({
+                    type: "speak",
+                    text: clean,
+                    spanId,
+                    cardId,
+                    isSentenceStart: true,
+                    rateMultiplier: normalRate
+                });
             }
         }
 
@@ -736,13 +771,13 @@
                     }
                 });
             } else if (mode === "physics_answer") {
-                pushMixedFormulaSteps(cleaned, spanId, cardId, 0.9, FORMULA_RATE);
+                pushMixedFormulaSteps(sentText, spanId, cardId, 0.9);
             } else if (mode === "chemistry_answer") {
-                pushMixedFormulaSteps(cleaned, spanId, cardId, 1.0, FORMULA_RATE);
+                pushMixedFormulaSteps(sentText, spanId, cardId, 1.0);
             } else if (mode === "chemistry_task") {
-                pushMixedFormulaSteps(cleaned, spanId, cardId, 0.9, FORMULA_RATE);
+                pushMixedFormulaSteps(sentText, spanId, cardId, 0.9);
             } else {
-                const clean = cleanTextForPlainSpeech(cleaned);
+                const clean = cleanTextForPlainSpeech(sentText);
                 playbackSteps.push({ type: "speak", text: clean, spanId, cardId, isSentenceStart: true, rateMultiplier: 1.0 });
             }
         }
